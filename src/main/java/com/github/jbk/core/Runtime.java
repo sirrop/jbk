@@ -52,6 +52,8 @@ public final class Runtime {
     private final Set<Page> pages = ConcurrentHashMap.newKeySet();
     /** 入力イベントの配送先（最後に生成された未破棄の Page）。複数 Page のフォーカス管理は未実装。 */
     private volatile Page activePage;
+    /** 生成順の Page 一覧。アクティブ Page の復旧（Issue #16）に使う。 */
+    private final java.util.List<Page> pageCreationOrder = new java.util.concurrent.CopyOnWriteArrayList<>();
 
     /** ネットワーク等のブロッキング I/O 専用（Runtime スレッドを占有しない）。 */
     private final java.util.concurrent.ExecutorService ioExecutor;
@@ -198,6 +200,7 @@ public final class Runtime {
             Canvas canvas = configuration.getCanvas();
             Page page = new Page(this, new PageContext(canvas.getWidth(), canvas.getHeight()));
             pages.add(page);
+            pageCreationOrder.add(page);
             activePage = page; // Step 5: 最後に生成された Page が入力の配送先
             return page.facade();
         }
@@ -236,8 +239,12 @@ public final class Runtime {
 
     void unregisterPage(Page page) {
         pages.remove(page);
+        pageCreationOrder.remove(page);
         if (activePage == page) {
-            activePage = null;
+            // 配送先を直近の未破棄 Page へ復旧する（Issue #16）
+            activePage = pageCreationOrder.isEmpty()
+                    ? null
+                    : pageCreationOrder.get(pageCreationOrder.size() - 1);
         }
     }
 
@@ -345,6 +352,8 @@ public final class Runtime {
                 }
             }
             pages.clear();
+            pageCreationOrder.clear();
+            activePage = null;
         }
     }
 

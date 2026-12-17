@@ -109,6 +109,18 @@ Gradle Wrapper はこのサンドボックスで Gradle デーモンが起動で
 
 テスト総数は 116 件、全合格。
 
+## 第9回コードレビュー対応（2026-12-17、評価 B+）
+
+| Issue | 内容 | 対応 |
+|---|---|---|
+| #15 (P1) | URI ロード中に旧 Document へ入力配送される | doLoadUri の開始時に lastLayoutRoot をクリアし、handleHostEvent は READY 以外で Mouse / Keyboard を配送しないよう変更（Resize はサイズ適用のみロード中も可）。遅い HTTP 取得中にクリックしても旧 DOM へ届かないことをテストで検証 |
+| #16 (P2) | アクティブ Page 破棄後に配送先が復旧しない | Runtime が生成順リストを保持し、アクティブ Page の破棄時に直近の未破棄 Page へ復旧。複数 Page の生成・破棄テストを追加 |
+| #17 (P2) | Host 入力のテスト不足 | ロード中・複数 Page・復旧のケースを HostInputDispatchTest に追加（計 7 件） |
+| #18 (P2) | mousemove ごとのフル再描画 | 描画要求の集約を導入: 入力イベントと JsHostBridge 経由の要求は 16ms フレーム間隔で Scheduler に投入し、バーストを 1 回にまとめる（30 回の mousemove で追加描画 5 回以下をテストで検証）。ロード経路の即時描画は READY 意味論のため維持。Dirty Flag による描画省略は Invalidation 接続後の課題として残す |
+
+テスト: 本体 150 件 + アダプタ 17 件、全合格。
+次の大きなテーマはレビュー助言どおり Focus Model（Step 6）。
+
 ## 第8回コードレビュー対応（2026-12-17、評価 B+）
 
 | Issue | 内容 | 対応 |

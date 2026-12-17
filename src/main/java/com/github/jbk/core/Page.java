@@ -85,6 +85,7 @@ final class Page {
 
     private void doLoadUri(URI uri) {
         if (!markLoading()) return;
+        lastLayoutRoot = null; // ロード開始時点で旧レイアウトへの入力を止める（Issue #15）
         long generation = loadGeneration.incrementAndGet();
         cancelPendingFetch();
         // ネットワーク取得は Runtime スレッドを占有しないよう I/O スレッドで実行し、
@@ -283,11 +284,7 @@ final class Page {
         @Override
         public void requestRender() {
             if (!isCurrentGeneration()) return;
-            try {
-                runtime.enqueueTask(Page.this::requestRender);
-            } catch (IllegalStateException ignored) {
-                // Runtime 停止中は破棄する
-            }
+            Page.this.requestRenderCoalesced();
         }
     }
 
@@ -374,6 +371,14 @@ final class Page {
      */
     void handleHostEvent(com.github.jbk.event.Event event) {
         if (state.get() == PageState.DISPOSED) return;
+        if (event instanceof com.github.jbk.event.Events.ResizeEvent resize) {
+            // サイズ変更はロード中でも適用してよい（旧 DOM へは配送しない）
+            context.setSize(resize.width(), resize.height());
+            requestRender();
+            return;
+        }
+        // 入力の dispatch は READY のときだけ（ロード中の旧 Document へ届けない、Issue #15）
+        if (state.get() != PageState.READY) return;
         if (event instanceof com.github.jbk.event.Events.MouseEvent mouse) {
             String domType = switch (mouse.type()) {
                 case "mouse-down" -> "mousedown";
@@ -387,7 +392,7 @@ final class Page {
             if (target == null) return;
             target.dispatchEvent(new com.github.jbk.dom.MouseEvent(
                     domType, true, true, mouse.x(), mouse.y(), mouse.button()));
-            requestRender();
+            requestRenderCoalesced();
         } else if (event instanceof com.github.jbk.event.Events.KeyboardEvent keyboard) {
             String domType = switch (keyboard.type()) {
                 case "key-down" -> "keydown";
@@ -400,10 +405,30 @@ final class Page {
             com.github.jbk.dom.EventTarget target = keyboardTarget();
             if (target == null) return;
             target.dispatchEvent(new com.github.jbk.dom.Event(domType, true, true));
-            requestRender();
-        } else if (event instanceof com.github.jbk.event.Events.ResizeEvent resize) {
-            context.setSize(resize.width(), resize.height());
-            requestRender();
+            requestRenderCoalesced();
+        }
+    }
+
+    private final java.util.concurrent.atomic.AtomicBoolean coalescedRenderScheduled =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
+    /**
+     * 描画要求の集約（Issue #18）。16ms のフレーム間隔で Scheduler に投入し、
+     * 高頻度イベント（mousemove 等）のバーストを 1 回の描画にまとめる。
+     * ロード経路の requestRender()（即時実行）は READY 意味論のため変更しない。
+     * DOM 変更の Dirty Flag による描画省略は未実装（Invalidation 接続待ち）。
+     */
+    void requestRenderCoalesced() {
+        if (!coalescedRenderScheduled.compareAndSet(false, true)) return;
+        try {
+            runtime.scheduler().schedule(() -> {
+                coalescedRenderScheduled.set(false);
+                if (state.get() != PageState.DISPOSED) {
+                    requestRender();
+                }
+            }, java.time.Duration.ofMillis(16));
+        } catch (RuntimeException e) {
+            coalescedRenderScheduled.set(false);
         }
     }
 
