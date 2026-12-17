@@ -81,7 +81,10 @@ EventQueueConcurrencyTest / SchedulerConcurrencyTest）。
 プロトコルハンドラで遅延 I/O を再現している。CI（通常環境）では
 実 HTTP でも動作する設計だが、テスト自体は環境に依存しない形にした。
 
-CI として GitHub Actions（Java 17 + Gradle build）を追加した。
+CI として GitHub Actions（Java 17 + Gradle build）のワークフロー
+（.github/workflows/build.yml）を用意した。ただし GitHub 連携の権限に
+workflows が含まれておらず、API 経由では push できなかった（403）。
+リポジトリへの反映は、ユーザーが Web から追加するか連携権限の付与が必要。
 Gradle Wrapper はこのサンドボックスで Gradle デーモンが起動できないため
 未生成であり、通常環境で `gradle wrapper` を実行して追加することが残課題。
 
