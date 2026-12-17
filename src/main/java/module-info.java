@@ -11,6 +11,9 @@ module com.github.jbk {
     exports com.github.jbk.event;
     exports com.github.jbk.rendering;
     exports com.github.jbk.dom;
+    exports com.github.jbk.html.tokenizer;
+    exports com.github.jbk.html.parser;
+    exports com.github.jbk.css.selector;
     exports com.github.jbk.javascript;
     exports com.github.jbk.scheduler;
     exports com.github.jbk.utils;

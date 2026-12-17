@@ -3,6 +3,6 @@
  *
  * <p>HTML Parser は単純な XML パーサーとして実装してはならない。
  * Tokenization / Tree Construction / Error Recovery を段階的に実装する。
- * 実装は Phase 2 で提供する。</p>
+ * Phase 2 で部分実装を提供済み。対応範囲は docs/WPT.md を参照。</p>
  */
 package com.github.jbk.html;

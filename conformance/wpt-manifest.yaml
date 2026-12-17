@@ -1,0 +1,79 @@
+# JBK の WPT 対応範囲マニフェスト
+# status: not-started | partial | passing-subset | passing
+# 方針は docs/WPT.md を参照。未対応を passing と書かないこと。
+version: 1
+updated: 2026-12-17
+
+areas:
+  - wpt: html/syntax/parsing
+    jbk_module: html.tokenizer, html.parser
+    status: partial
+    tests:
+      - com.github.jbk.html.tokenizer.HtmlTokenizerTest
+      - com.github.jbk.html.parser.HtmlParserTest
+      - com.github.jbk.html.parser.HtmlDomIntegrationTest
+    not_supported:
+      - adoption agency algorithm
+      - table foster parenting
+      - template contents model
+      - foreign content (SVG/MathML integration points)
+      - frameset / plaintext
+
+  - wpt: dom/nodes
+    jbk_module: dom
+    status: partial
+    tests:
+      - com.github.jbk.dom.DomTest
+    not_supported:
+      - MutationObserver
+      - fully live NodeList semantics
+
+  - wpt: css/selectors
+    jbk_module: css.selector
+    status: partial
+    tests:
+      - com.github.jbk.css.selector.SelectorTest
+    not_supported:
+      - pseudo-classes
+      - pseudo-elements
+
+  - wpt: css/css-syntax
+    jbk_module: css.parser
+    status: not-started
+    phase: 3
+
+  - wpt: css/css-cascade
+    jbk_module: css.cascade
+    status: not-started
+    phase: 3
+
+  - wpt: css/css-flexbox
+    jbk_module: css.layout
+    status: not-started
+    phase: 6
+
+  - wpt: css/css-grid
+    jbk_module: css.layout
+    status: not-started
+    phase: 6
+
+  - wpt: dom/events
+    jbk_module: event, webapi
+    status: not-started
+    phase: 5
+
+  - wpt: html/webappapis (timers, microtask)
+    jbk_module: webapi, scheduler
+    status: not-started
+    phase: 5
+
+  - wpt: fetch/api
+    jbk_module: webapi.fetch
+    status: not-started
+    phase: 5
+
+  - wpt: test262 (ECMAScript)
+    jbk_module: javascript
+    status: not-started
+    note: JavaScript は独自実装せず GraalJS 等を利用するため、Test262 はエンジン側の適合性として扱う
+    phase: 4

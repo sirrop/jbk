@@ -19,11 +19,18 @@ Web 技術を実行するための独立したランタイムを目指します�
 
 | フェーズ | 内容 | 状況 |
 |---|---|---|
-| Phase 0 | 基盤設計（パッケージ構成、公開 API、ライフサイクル、テスト環境） | ✅ 本リポジトリ |
-| Phase 1 | Runtime MVP（Runtime / Page / PageContext / JbkPage / Canvas / Renderer / EventQueue / EventLoop） | ✅ 実装済み・テストあり |
-| Phase 2 | HTML / DOM MVP | DOM の公開 API まで（実装は次フェーズ） |
-| Phase 3 | CSS / Rendering MVP | 未着手（DisplayList の中間層まで） |
+| Phase 0 | 基盤設計（パッケージ構成、公開 API、ライフサイクル、テスト環境） | ✅ 完了 |
+| Phase 1 | Runtime MVP（Runtime / Page / PageContext / JbkPage / Canvas / Renderer / EventQueue / EventLoop） | ✅ 完了・テストあり |
+| Phase 2 | HTML / DOM MVP（Tokenizer、Parser、DOM 実装、基本 Selector） | ✅ 完了（部分対応） |
+| Phase 3 | CSS / Rendering MVP | 未着手（DisplayList の中間層と Selector 基本部分まで） |
 | Phase 4 | JavaScript MVP（GraalJS Adapter） | 抽象化まで（アダプタは未実装） |
+| Phase 5 | Web API / 拡張（EventTarget、Fetch、Promise 等） | 未着手 |
+| Phase 6 | 標準準拠の拡大（Flexbox、Grid、WPT 導入） | 未着手 |
+
+詳細な実装状況は [docs/STATUS.md](docs/STATUS.md)、
+Web Platform Tests への対応方針と対応範囲は [docs/WPT.md](docs/WPT.md) と
+[conformance/wpt-manifest.yaml](conformance/wpt-manifest.yaml) に明示しています。
+未対応の範囲を実装済みとして扱うことはしません。
 
 ## 使い方（Host 側）
 
@@ -123,9 +130,9 @@ Gradle Wrapper は同梱していないため、初回は手元の Gradle で
 
 仕様書 14 章のフェーズ順に進めます。
 
-1. **Phase 2**: HTML Tokenizer / Parser、DOM 実装（Node 操作、基本 Selector）、
-   仕様書のサンプル HTML から DOM を生成できること。
-2. **Phase 3**: CSS Parser / Selector Matching / Cascade / Computed Style、
+1. **Phase 3**: CSS Parser / Selector 拡張 / Cascade / Computed Style、
    Block Layout、Paint、Host Renderer による描画。
-3. **Phase 4**: GraalJS Adapter、Realm、DOM Binding、Console、Event Binding。
+2. **Phase 4**: GraalJS Adapter、Realm、DOM Binding、Console、Event Binding。
    `document.createElement("div")` 等のサンプルが動くこと。
+3. **Phase 5 / 6**: EventTarget・Fetch・Promise 等の Web API 拡張と、
+   Flexbox / Grid・WPT 導入による標準準拠の拡大。

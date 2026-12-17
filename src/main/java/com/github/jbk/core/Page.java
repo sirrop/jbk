@@ -56,6 +56,8 @@ final class Page {
         try {
             ensureJavaScriptEngine();
             context.setSourceHtml(html);
+            // Phase 2: HTML を解析して Document を生成する
+            context.setDocument(new com.github.jbk.html.parser.HtmlParser().parse(html));
             context.setLocation(null);
             state.set(PageState.READY);
             requestRender();
@@ -71,6 +73,7 @@ final class Page {
             String html = fetch(uri);
             ensureJavaScriptEngine();
             context.setSourceHtml(html);
+            context.setDocument(new com.github.jbk.html.parser.HtmlParser().parse(html));
             context.setLocation(uri);
             state.set(PageState.READY);
             requestRender();
