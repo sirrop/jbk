@@ -12,6 +12,7 @@ areas:
       - com.github.jbk.html.tokenizer.HtmlTokenizerTest
       - com.github.jbk.html.parser.HtmlParserTest
       - com.github.jbk.html.parser.HtmlDomIntegrationTest
+      - com.github.jbk.html.parser.SelfClosingTagTest
     not_supported:
       - adoption agency algorithm
       - table foster parenting
@@ -24,6 +25,11 @@ areas:
     status: partial
     tests:
       - com.github.jbk.dom.DomTest
+      - com.github.jbk.dom.DomRegressionTest
+    supported:
+      - insertBefore / replaceChild self-reference semantics (pre-insert)
+      - ownerDocument adoption for moved subtrees
+      - document hierarchy constraints (single element, doctype rules)
     not_supported:
       - MutationObserver
       - fully live NodeList semantics
@@ -33,19 +39,48 @@ areas:
     status: partial
     tests:
       - com.github.jbk.css.selector.SelectorTest
+      - com.github.jbk.css.selector.PseudoSelectorTest
+    supported:
+      - type / universal / class / id / attribute selectors
+      - descendant / child / adjacent / general sibling combinators
+      - :root, :first-child, :last-child, :nth-child(), :not(), :is(), :where()
     not_supported:
-      - pseudo-classes
       - pseudo-elements
+      - other pseudo-classes (e.g. :hover)
 
   - wpt: css/css-syntax
     jbk_module: css.parser
-    status: not-started
+    status: partial
     phase: 3
+    tests:
+      - com.github.jbk.css.parser.CssParserTest
+    not_supported:
+      - at-rule evaluation (@media etc. are kept uninterpreted)
 
   - wpt: css/css-cascade
-    jbk_module: css.cascade
-    status: not-started
+    jbk_module: css.cascade, css.style
+    status: partial
     phase: 3
+    tests:
+      - com.github.jbk.css.cascade.CascadeTest
+    supported:
+      - origin / importance / specificity / source order
+      - inheritance / initial values / inherit, initial, unset keywords
+      - margin, padding, border, background shorthand expansion
+
+  - wpt: css/CSS2 (block layout, positioning)
+    jbk_module: css.layout, rendering
+    status: partial
+    phase: 3
+    tests:
+      - com.github.jbk.css.layout.LayoutTest
+      - com.github.jbk.rendering.PaintIntegrationTest
+      - com.github.jbk.core.RenderingIntegrationTest
+    not_supported:
+      - floats
+      - full table layout (table-cell treated as block)
+      - parent-child margin collapsing
+      - partial (incremental) rendering; full layout/paint per load
 
   - wpt: css/css-flexbox
     jbk_module: css.layout

@@ -94,11 +94,23 @@ public abstract class NodeImpl implements Node {
 
     /**
      * reference の前に child を挿入する（reference が null なら末尾）。
-     * DOM 標準の appendChild / insertBefore の中核処理。
+     * DOM Standard の pre-insert アルゴリズムに沿って処理する。
+     *
+     * <ul>
+     *   <li>reference が newChild 自身の場合は reference をその次の兄弟に読み替える
+     *       （結果として insertBefore(node, node) は実質的に何もしない）</li>
+     *   <li>移動時は子孫を含めて ownerDocument を引き継ぐ（adopt）</li>
+     *   <li>Document への挿入は階層制約を検証する</li>
+     * </ul>
      */
     public Node insertBefore(Node newChild, Node reference) {
         if (!(newChild instanceof NodeImpl impl)) {
             throw new IllegalArgumentException("Unsupported node implementation: " + newChild);
+        }
+        // 子を持てないノード（Text / Comment / DocumentType）への挿入は不可
+        short selfType = getNodeType();
+        if (selfType == TEXT_NODE || selfType == COMMENT_NODE || selfType == DOCUMENT_TYPE_NODE) {
+            throw new IllegalStateException("This node cannot have children");
         }
         // 循環防止: 自分自身や祖先は挿入できない
         for (NodeImpl p = this; p != null; p = p.parent) {
@@ -109,14 +121,20 @@ public abstract class NodeImpl implements Node {
         if (reference != null && !children.contains(reference)) {
             throw new IllegalArgumentException("Reference node is not a child of this node");
         }
+        // DOM Standard: reference が node 自身なら、その次の兄弟に読み替える
+        if (reference == newChild) {
+            reference = newChild.getNextSibling();
+        }
         // DocumentFragment はその子をすべて移動する（DOM 標準）
         if (impl.getNodeType() == DOCUMENT_FRAGMENT_NODE) {
             List<Node> fragmentChildren = new ArrayList<>(impl.children);
+            validateDocumentConstraints(fragmentChildren, reference);
             for (Node fragmentChild : fragmentChildren) {
                 insertBefore(fragmentChild, reference);
             }
             return newChild;
         }
+        validateDocumentConstraints(List.of(newChild), reference);
         // 既存の親から切り離す
         if (impl.parent != null) {
             impl.parent.removeChild(impl);
@@ -124,9 +142,51 @@ public abstract class NodeImpl implements Node {
         int index = reference == null ? children.size() : children.indexOf(reference);
         children.add(index, impl);
         impl.setParent(this);
-        impl.setOwnerDocument(resolveOwnerDocument());
+        adoptSubtree(impl, resolveOwnerDocument());
         onMutation();
         return newChild;
+    }
+
+    /** ノードとその子孫すべての ownerDocument を設定する（DOM の adopt 相当）。 */
+    private void adoptSubtree(NodeImpl node, DocumentImpl document) {
+        node.setOwnerDocument(document);
+        for (Node child : node.children) {
+            adoptSubtree((NodeImpl) child, document);
+        }
+    }
+
+    /**
+     * Document への挿入時の階層制約（DOM Standard の validity 検査の部分実装）:
+     * テキストは不可、要素は最大 1 つ、DocumentType は最大 1 つで要素より前。
+     */
+    private void validateDocumentConstraints(List<Node> nodesToInsert, Node reference) {
+        if (!(this instanceof DocumentImpl)) return;
+        for (Node node : nodesToInsert) {
+            short type = node.getNodeType();
+            if (type == TEXT_NODE || type == DOCUMENT_NODE) {
+                throw new IllegalArgumentException("Cannot insert this node type into a Document");
+            }
+            if (type == ELEMENT_NODE) {
+                for (Node existing : children) {
+                    if (existing.getNodeType() == ELEMENT_NODE && existing != node) {
+                        throw new IllegalArgumentException("Document already has a document element");
+                    }
+                }
+            }
+            if (type == DOCUMENT_TYPE_NODE) {
+                for (Node existing : children) {
+                    if (existing != node) {
+                        if (existing.getNodeType() == DOCUMENT_TYPE_NODE) {
+                            throw new IllegalArgumentException("Document already has a doctype");
+                        }
+                        if (existing.getNodeType() == ELEMENT_NODE
+                                && (reference == null || children.indexOf(existing) < children.indexOf(reference))) {
+                            throw new IllegalArgumentException("Doctype must precede the document element");
+                        }
+                    }
+                }
+            }
+        }
     }
 
     @Override
@@ -143,6 +203,10 @@ public abstract class NodeImpl implements Node {
     public Node replaceChild(Node replacement, Node oldChild) {
         if (!children.contains(oldChild)) {
             throw new IllegalArgumentException("Old node is not a child of this node");
+        }
+        if (replacement == oldChild) {
+            // 自分自身で置き換える場合は実質的に何もしない（DOM Standard の帰結）
+            return oldChild;
         }
         insertBefore(replacement, oldChild);
         removeChild(oldChild);

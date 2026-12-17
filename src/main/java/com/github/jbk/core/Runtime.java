@@ -37,11 +37,22 @@ import java.util.concurrent.TimeUnit;
  */
 public final class Runtime {
 
+    /** スケジューラからイベントループを起こすための内部イベント。Host には配送しない。 */
+    private static final class WakeupEvent implements Event {
+        @Override
+        public String type() {
+            return "jbk-internal-wakeup";
+        }
+    }
+
     private final RuntimeConfiguration configuration;
     private final EventQueue eventQueue = new EventQueue();
     private final RuntimeScheduler scheduler = new RuntimeScheduler();
     private final BlockingQueue<Runnable> taskQueue = new LinkedBlockingQueue<>();
     private final Set<Page> pages = ConcurrentHashMap.newKeySet();
+
+    /** ネットワーク等のブロッキング I/O 専用（Runtime スレッドを占有しない）。 */
+    private final java.util.concurrent.ExecutorService ioExecutor;
 
     private final Object stateLock = new Object();
     private volatile RuntimeState state = RuntimeState.CREATED;
@@ -49,6 +60,19 @@ public final class Runtime {
 
     public Runtime(RuntimeConfiguration configuration) {
         this.configuration = Objects.requireNonNull(configuration, "configuration");
+        this.ioExecutor = java.util.concurrent.Executors.newCachedThreadPool(runnable -> {
+            Thread thread = new Thread(runnable, configuration.getName() + "-io");
+            thread.setDaemon(true);
+            return thread;
+        });
+        // スケジューリングされたらイベントループを明示的に起床させる
+        scheduler.setWakeupListener(() -> {
+            try {
+                eventQueue.offer(new WakeupEvent());
+            } catch (IllegalStateException ignored) {
+                // 停止処理中は起床イベントを破棄する
+            }
+        });
     }
 
     // ---------------------------------------------------------------
@@ -110,17 +134,34 @@ public final class Runtime {
         }
         eventQueue.close();
         scheduler.shutdown();
-        if (threadToJoin != null && threadToJoin != Thread.currentThread()) {
-            threadToJoin.interrupt();
-            try {
-                threadToJoin.join(5_000);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
+        ioExecutor.shutdownNow();
+
+        if (threadToJoin == null) {
+            // 一度も start() されていない場合: ループは存在しないので即座に終了する
             synchronized (stateLock) {
-                if (state == RuntimeState.STOPPING) {
-                    state = RuntimeState.TERMINATED;
-                }
+                state = RuntimeState.TERMINATED;
+            }
+            return;
+        }
+        if (threadToJoin == Thread.currentThread()) {
+            // Runtime スレッド自身からの停止: ループ終了時に finally で TERMINATED へ遷移する
+            return;
+        }
+        threadToJoin.interrupt();
+        try {
+            threadToJoin.join(5_000);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        if (threadToJoin.isAlive()) {
+            // 停止を確認できないうちは TERMINATED と宣言しない
+            reportError(new IllegalStateException(
+                    "Runtime thread did not stop within the timeout; state remains STOPPING"));
+            return;
+        }
+        synchronized (stateLock) {
+            if (state == RuntimeState.STOPPING) {
+                state = RuntimeState.TERMINATED;
             }
         }
     }
@@ -168,6 +209,11 @@ public final class Runtime {
 
     Scheduler scheduler() {
         return scheduler;
+    }
+
+    /** ブロッキング I/O 用 Executor（Page のネットワーク取得が使用）。 */
+    java.util.concurrent.ExecutorService ioExecutor() {
+        return ioExecutor;
     }
 
     /** 内部タスクを Runtime スレッドで実行させる。STOPPING 以降は受け付けない。 */
@@ -252,7 +298,8 @@ public final class Runtime {
             if (state != RuntimeState.STOPPING) {
                 fail(e);
             }
-        } catch (RuntimeException e) {
+        } catch (Throwable e) {
+            // RuntimeException だけでなく Error 系の異常終了も FAILED にする
             fail(e);
         } finally {
             synchronized (stateLock) {
@@ -277,9 +324,12 @@ public final class Runtime {
     }
 
     private void dispatch(Event event) {
+        if (event instanceof WakeupEvent) {
+            return; // 内部の起床イベントは Host へ配送しない
+        }
         try {
             configuration.getEventHandler().handle(event);
-        } catch (RuntimeException e) {
+        } catch (Throwable e) {
             // ページ内処理のエラーで Runtime 全体を止めない（仕様書 12）
             reportError(e);
         }
@@ -288,7 +338,7 @@ public final class Runtime {
     private void runSafely(Runnable task) {
         try {
             task.run();
-        } catch (RuntimeException e) {
+        } catch (Throwable e) {
             reportError(e);
         }
     }

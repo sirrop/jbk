@@ -19,19 +19,24 @@ import java.util.concurrent.TimeUnit;
 public final class EventQueue {
 
     private final BlockingQueue<Event> queue = new LinkedBlockingQueue<>();
-    private volatile boolean closed = false;
+    /** closed の確認と投入を原子的にするためのロック。 */
+    private final Object lock = new Object();
+    private boolean closed = false;
 
     /**
      * イベントを投入する。Runtime 停止（close）後の投入は例外になる。
+     * close と競合しても、閉鎖後にイベントが投入されることはない。
      *
      * @return 投入できた場合は true
      */
     public boolean offer(Event event) {
         Objects.requireNonNull(event, "event");
-        if (closed) {
-            throw new IllegalStateException("EventQueue is closed");
+        synchronized (lock) {
+            if (closed) {
+                throw new IllegalStateException("EventQueue is closed");
+            }
+            return queue.offer(event);
         }
-        return queue.offer(event);
     }
 
     /** イベントを最大で timeout まで待って取り出す。なければ null。 */
@@ -41,11 +46,15 @@ public final class EventQueue {
 
     /** キューを閉じる。以降の投入は例外になる。 */
     public void close() {
-        closed = true;
+        synchronized (lock) {
+            closed = true;
+        }
     }
 
     public boolean isClosed() {
-        return closed;
+        synchronized (lock) {
+            return closed;
+        }
     }
 
     public int size() {

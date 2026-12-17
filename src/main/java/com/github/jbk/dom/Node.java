@@ -35,7 +35,13 @@ public interface Node {
 
     Node getPreviousSibling();
 
+    /** このノードが属する Document。Document 自身の場合は null（DOM Standard）。 */
+    Document getOwnerDocument();
+
     Node appendChild(Node child);
+
+    /** reference の前に挿入する（reference が null なら末尾）。DOM Standard の insertBefore。 */
+    Node insertBefore(Node newChild, Node reference);
 
     Node removeChild(Node child);
 

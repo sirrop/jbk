@@ -154,7 +154,11 @@ public final class HtmlParser {
             autoClose(name);
             ElementImpl parent = stack.peek();
             ElementImpl element = createAndAppend(parent, name, attributes);
-            if (!selfClosing && !VOID_ELEMENTS.contains(name)) {
+            // HTML 名前空間の要素では自己終了スラッシュは無視される
+            // （<div/> は div を閉じない。HTML Living Standard の規則）。
+            // foreign content は未対応のため、この扱いを全要素に適用する。
+            // selfClosing 引数は将来の foreign content 対応のために残している。
+            if (!VOID_ELEMENTS.contains(name)) {
                 stack.push(element);
             }
         }

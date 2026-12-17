@@ -69,7 +69,8 @@ class SelectorTest {
     }
 
     @Test
-    void pseudoClassIsExplicitlyUnsupported() {
-        assertThrows(IllegalArgumentException.class, () -> doc.querySelectorAll("p:first-child"));
+    void unsupportedPseudoClassIsExplicit() {
+        // :hover 等の未対応擬似クラスは独自挙動にせず例外で明示する
+        assertThrows(IllegalArgumentException.class, () -> doc.querySelectorAll("p:hover"));
     }
 }

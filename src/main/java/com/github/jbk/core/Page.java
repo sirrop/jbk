@@ -28,9 +28,20 @@ final class Page {
     private final AtomicReference<PageState> state = new AtomicReference<>(PageState.CREATED);
     private final JbkPage facade = new PageFacade();
 
+    /** 許可する URI スキーム（仕様書 13 のセキュリティ方針の初期実装）。 */
+    private static final java.util.Set<String> ALLOWED_SCHEMES = java.util.Set.of("http", "https", "file");
+
+    /** レスポンスサイズの上限（バイト）。無制限の読み込みを防ぐ。 */
+    static final int MAX_CONTENT_BYTES = 5 * 1024 * 1024;
+
     /** reload 用に最後のロード要求を保持する。 */
-    private String lastHtml;
-    private URI lastUri;
+    private volatile String lastHtml;
+    private volatile URI lastUri;
+
+    /** ロード世代。新しいロードが始まるたびに増え、古い取得結果を破棄するために使う。 */
+    private final java.util.concurrent.atomic.AtomicLong loadGeneration =
+            new java.util.concurrent.atomic.AtomicLong();
+    private volatile java.util.concurrent.Future<?> pendingFetch;
 
     Page(Runtime runtime, PageContext context) {
         this.runtime = runtime;
@@ -53,6 +64,8 @@ final class Page {
 
     private void doLoadHtml(String html) {
         if (!markLoading()) return;
+        loadGeneration.incrementAndGet();
+        cancelPendingFetch();
         try {
             ensureJavaScriptEngine();
             context.setSourceHtml(html);
@@ -69,17 +82,54 @@ final class Page {
 
     private void doLoadUri(URI uri) {
         if (!markLoading()) return;
+        long generation = loadGeneration.incrementAndGet();
+        cancelPendingFetch();
+        // ネットワーク取得は Runtime スレッドを占有しないよう I/O スレッドで実行し、
+        // 結果だけを Runtime スレッドへ戻す。
+        pendingFetch = runtime.ioExecutor().submit(() -> {
+            try {
+                String html = fetch(uri);
+                runtime.enqueueTask(() -> applyFetchedHtml(uri, html, generation));
+            } catch (IOException | RuntimeException e) {
+                try {
+                    runtime.enqueueTask(() -> {
+                        if (isCurrentLoad(generation)) {
+                            state.set(PageState.FAILED);
+                            runtime.reportError(e);
+                        }
+                    });
+                } catch (IllegalStateException ignored) {
+                    // Runtime 停止中は結果を破棄する
+                }
+            }
+        });
+    }
+
+    /** I/O スレッドからの取得結果を Runtime スレッドで反映する。 */
+    private void applyFetchedHtml(URI uri, String html, long generation) {
+        if (!isCurrentLoad(generation)) return; // 古いロード・破棄済みは破棄する
         try {
-            String html = fetch(uri);
             ensureJavaScriptEngine();
             context.setSourceHtml(html);
             context.setDocument(new com.github.jbk.html.parser.HtmlParser().parse(html));
             context.setLocation(uri);
             state.set(PageState.READY);
             requestRender();
-        } catch (IOException | RuntimeException e) {
+        } catch (RuntimeException e) {
             state.set(PageState.FAILED);
             runtime.reportError(e);
+        }
+    }
+
+    private boolean isCurrentLoad(long generation) {
+        return generation == loadGeneration.get() && state.get() != PageState.DISPOSED;
+    }
+
+    private void cancelPendingFetch() {
+        java.util.concurrent.Future<?> future = pendingFetch;
+        if (future != null) {
+            future.cancel(true);
+            pendingFetch = null;
         }
     }
 
@@ -98,32 +148,80 @@ final class Page {
     }
 
     /**
-     * URI からコンテンツを取得する。
-     * Phase 1 の最小実装であり、ネットワーク制御（許可リスト等）は
-     * セキュリティ設計（仕様書 13）とともに後のフェーズで強化する。
+     * URI からコンテンツを取得する（I/O スレッドで実行される）。
+     *
+     * <p>セキュリティ方針（仕様書 13 の初期実装）:</p>
+     * <ul>
+     *   <li>スキームは http / https / file のみ許可する</li>
+     *   <li>レスポンスサイズに上限（{@link #MAX_CONTENT_BYTES}）を設ける</li>
+     *   <li>文字コードは Content-Type の charset を優先し、既定は UTF-8</li>
+     * </ul>
+     * 許可リスト等の本格的なネットワーク制御は後のフェーズで強化する。
      */
     private String fetch(URI uri) throws IOException {
+        String scheme = uri.getScheme();
+        if (scheme == null || !ALLOWED_SCHEMES.contains(scheme.toLowerCase(java.util.Locale.ROOT))) {
+            throw new IOException("Unsupported URI scheme: " + scheme);
+        }
         URLConnection connection = uri.toURL().openConnection();
         connection.setConnectTimeout(10_000);
         connection.setReadTimeout(10_000);
         if (connection instanceof HttpURLConnection http) {
             http.setRequestProperty("User-Agent", "JavaBrowserKit/0.1");
         }
+        java.nio.charset.Charset charset = parseCharset(connection.getContentType());
         try (InputStream in = connection.getInputStream()) {
-            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            byte[] bytes = in.readNBytes(MAX_CONTENT_BYTES + 1);
+            if (bytes.length > MAX_CONTENT_BYTES) {
+                throw new IOException("Content exceeds size limit: " + MAX_CONTENT_BYTES + " bytes");
+            }
+            return new String(bytes, charset);
         }
     }
 
+    private java.nio.charset.Charset parseCharset(String contentType) {
+        if (contentType != null) {
+            for (String part : contentType.split(";")) {
+                String trimmed = part.trim();
+                if (trimmed.toLowerCase(java.util.Locale.ROOT).startsWith("charset=")) {
+                    String name = trimmed.substring("charset=".length()).replace("\"", "").trim();
+                    try {
+                        return java.nio.charset.Charset.forName(name);
+                    } catch (RuntimeException ignored) {
+                        // 不正な charset 指定は UTF-8 にフォールバックする
+                    }
+                }
+            }
+        }
+        return StandardCharsets.UTF_8;
+    }
+
     private void requestRender() {
-        // Phase 1 では DisplayList は空（Paint は Phase 3）。
-        // ロード完了の通知として Renderer と Canvas.invalidate を呼ぶ。
+        // Phase 3: Style → Layout → Paint のパイプラインを実行し、
+        // DisplayList を Host の Renderer へ渡す。
+        DisplayList displayList = DisplayList.empty();
+        try {
+            if (context.getDocument() instanceof com.github.jbk.dom.DocumentImpl document) {
+                var styles = new com.github.jbk.css.cascade.StyleEngine().compute(document);
+                double width = context.getWidth() > 0 ? context.getWidth() : 800;
+                double height = context.getHeight() > 0 ? context.getHeight() : 600;
+                var layout = com.github.jbk.css.layout.BlockLayout.layout(
+                        document, styles, width, height);
+                displayList = com.github.jbk.rendering.Painter.paint(layout);
+            }
+        } catch (RuntimeException e) {
+            // 描画パイプラインの失敗はページのロード自体を失敗させない
+            runtime.reportError(e);
+        }
         runtime.configuration().getRenderer()
-                .render(runtime.configuration().getCanvas(), DisplayList.empty());
+                .render(runtime.configuration().getCanvas(), displayList);
         runtime.configuration().getCanvas().invalidate();
     }
 
     private void doDispose() {
         if (!state.compareAndSet(state.get(), PageState.DISPOSED)) return;
+        loadGeneration.incrementAndGet();
+        cancelPendingFetch();
         context.getJavaScriptEngine().ifPresent(engine -> {
             try {
                 engine.close();

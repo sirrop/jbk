@@ -22,7 +22,7 @@ Web 技術を実行するための独立したランタイムを目指します�
 | Phase 0 | 基盤設計（パッケージ構成、公開 API、ライフサイクル、テスト環境） | ✅ 完了 |
 | Phase 1 | Runtime MVP（Runtime / Page / PageContext / JbkPage / Canvas / Renderer / EventQueue / EventLoop） | ✅ 完了・テストあり |
 | Phase 2 | HTML / DOM MVP（Tokenizer、Parser、DOM 実装、基本 Selector） | ✅ 完了（部分対応） |
-| Phase 3 | CSS / Rendering MVP | 未着手（DisplayList の中間層と Selector 基本部分まで） |
+| Phase 3 | CSS / Rendering MVP | ✅ 完了（部分対応） |
 | Phase 4 | JavaScript MVP（GraalJS Adapter） | 抽象化まで（アダプタは未実装） |
 | Phase 5 | Web API / 拡張（EventTarget、Fetch、Promise 等） | 未着手 |
 | Phase 6 | 標準準拠の拡大（Flexbox、Grid、WPT 導入） | 未着手 |

@@ -14,7 +14,12 @@ module com.github.jbk {
     exports com.github.jbk.html.tokenizer;
     exports com.github.jbk.html.parser;
     exports com.github.jbk.css.selector;
+    exports com.github.jbk.css.parser;
+    exports com.github.jbk.css.style;
+    exports com.github.jbk.css.cascade;
+    exports com.github.jbk.css.layout;
     exports com.github.jbk.javascript;
-    exports com.github.jbk.scheduler;
+    // scheduler パッケージは Runtime 内部の実装のため公開しない
+    // （Scheduler の公開は将来 SPI として必要になった時点で再検討する）
     exports com.github.jbk.utils;
 }

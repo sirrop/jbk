@@ -22,11 +22,12 @@ public record DisplayList(List<DrawCommand> commands) {
         return commands.isEmpty();
     }
 
-    /** 描画命令。Phase 1 ではテキストと矩形のみ。Paint フェーズで拡張する。 */
+    /** 描画命令。Phase 3 の Paint が生成する。 */
     public sealed interface DrawCommand {
 
-        /** テキスト描画。 */
-        record DrawText(String text, double x, double y, double fontSize) implements DrawCommand {
+        /** テキスト描画。x / y はベースラインの開始位置、color は CSS カラー文字列。 */
+        record DrawText(String text, double x, double y, double fontSize, String color)
+                implements DrawCommand {
         }
 
         /** 矩形の塗りつぶし。color は CSS カラー文字列。 */

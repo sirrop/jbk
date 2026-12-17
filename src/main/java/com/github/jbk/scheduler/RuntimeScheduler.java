@@ -61,18 +61,33 @@ public final class RuntimeScheduler implements Scheduler {
 
     private final DelayQueue<ScheduledTask> queue = new DelayQueue<>();
     private final AtomicLong sequence = new AtomicLong();
-    private volatile boolean shutdown = false;
+    /** schedule と shutdown の競合を防ぐロック。 */
+    private final Object lock = new Object();
+    private boolean shutdown = false;
+    private volatile Runnable wakeupListener;
+
+    /** タスクがスケジュールされたときに呼ばれる起床コールバックを設定する。 */
+    public void setWakeupListener(Runnable listener) {
+        this.wakeupListener = listener;
+    }
 
     @Override
     public Cancellable schedule(Runnable task, Duration delay) {
         Objects.requireNonNull(task, "task");
         Objects.requireNonNull(delay, "delay");
-        if (shutdown) {
-            throw new IllegalStateException("Scheduler is shut down");
+        ScheduledTask scheduled;
+        synchronized (lock) {
+            if (shutdown) {
+                throw new IllegalStateException("Scheduler is shut down");
+            }
+            long deadline = System.nanoTime() + Math.max(0, delay.toNanos());
+            scheduled = new ScheduledTask(task, deadline, sequence.getAndIncrement());
+            queue.put(scheduled);
         }
-        long deadline = System.nanoTime() + Math.max(0, delay.toNanos());
-        ScheduledTask scheduled = new ScheduledTask(task, deadline, sequence.getAndIncrement());
-        queue.put(scheduled);
+        Runnable listener = wakeupListener;
+        if (listener != null) {
+            listener.run();
+        }
         return scheduled;
     }
 
@@ -97,7 +112,15 @@ public final class RuntimeScheduler implements Scheduler {
 
     /** 停止する。以降の schedule は例外になり、未実行タスクは破棄される。 */
     public void shutdown() {
-        shutdown = true;
-        queue.clear();
+        synchronized (lock) {
+            shutdown = true;
+            queue.clear();
+        }
+    }
+
+    public boolean isShutdown() {
+        synchronized (lock) {
+            return shutdown;
+        }
     }
 }
