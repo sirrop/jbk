@@ -105,6 +105,10 @@ public class Event {
         this.target = target;
         this.dispatching = true;
         this.eventPhase = NONE;
+        // 再 dispatch に備えて伝播停止フラグを解除する（DOM Standard）。
+        // defaultPrevented はリセットしない
+        this.stopPropagation = false;
+        this.stopImmediatePropagation = false;
     }
 
     void setCurrent(EventTarget currentTarget, short phase) {

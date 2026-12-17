@@ -102,7 +102,9 @@ public abstract class NodeImpl implements Node {
     }
 
     /**
-     * このノードのリスナーを呼ぶ。captureFilter が null の場合は全リスナー（Target フェーズ）。
+     * このノードのリスナーを呼ぶ。captureFilter が null の場合は Target フェーズで、
+     * capture リスナーを先に、続いて non-capture リスナーを登録順に呼ぶ（Issue #12、
+     * レビュー判断による。現行 DOM Standard の登録順一律とは異なる）。
      * リスナーの例外は伝播を止めず、最初の失敗を保持して返す。
      */
     private RuntimeException invokeListeners(Event event, short phase, Boolean captureFilter,
@@ -111,9 +113,21 @@ public abstract class NodeImpl implements Node {
         if (entries == null || entries.isEmpty()) return firstFailure;
         event.setCurrent(this, phase);
         // 呼び出し中の登録変更に備えてスナップショットを取る
-        for (ListenerEntry entry : List.copyOf(entries)) {
+        List<ListenerEntry> snapshot = List.copyOf(entries);
+        List<ListenerEntry> ordered = new ArrayList<>(snapshot.size());
+        if (captureFilter == null) {
+            // Target フェーズ: capture → non-capture の順
+            for (ListenerEntry entry : snapshot) if (entry.capture()) ordered.add(entry);
+            for (ListenerEntry entry : snapshot) if (!entry.capture()) ordered.add(entry);
+        } else {
+            for (ListenerEntry entry : snapshot) {
+                if (entry.capture() == captureFilter) ordered.add(entry);
+            }
+        }
+        for (ListenerEntry entry : ordered) {
             if (event.isStopImmediatePropagation()) break;
-            if (captureFilter != null && entry.capture() != captureFilter) continue;
+            // dispatch 中に削除されたリスナーは実行しない（Issue #13）
+            if (!entries.contains(entry)) continue;
             if (entry.once()) {
                 entries.remove(entry);
             }

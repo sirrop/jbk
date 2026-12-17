@@ -109,6 +109,19 @@ Gradle Wrapper はこのサンドボックスで Gradle デーモンが起動で
 
 テスト総数は 116 件、全合格。
 
+## 第8回コードレビュー対応（2026-12-17、評価 B+）
+
+| Issue | 内容 | 対応 |
+|---|---|---|
+| #10 (P1) | 0ms タイマーの登録競合（PageJsBridge） | 登録状態（TimerState）を Scheduler 投入前に台帳へ確立する方式に変更。キャンセルは状態フラグ＋ Cancellable の二重管理。0ms タイマー 200 件の全発火、interval の反復とキャンセル停止、再ロード後の世代遅れを JsHostBridgeTimerTest で検証 |
+| #11 (P2) | Event 再 dispatch 時に伝播停止フラグが残る | beginDispatch で stopPropagation / stopImmediatePropagation を解除。defaultPrevented は仕様どおりリセットしない。回帰テスト追加 |
+| #12 (P2) | Target フェーズの実行順序 | レビュー判断により capture → non-capture の順に変更し、既存テストの期待値も合わせて修正。なお現行 DOM Standard は Target フェーズを登録順一律としており、本実装はレビュー判断を優先した意図的な相違としてここに明記する |
+| #13 (P2) | dispatch 中に削除されたリスナーが実行される | スナップショット反復は維持し、呼び出し直前に現行の登録状態を確認して削除済みをスキップ。回帰テスト追加 |
+| #14 (P2) | WPT Manifest の Test262 項目が古い | not_supported からイベント連携・タイマー・microtask 統合を外し、ECMAScript 適合性（Test262）と Web API 適合性（dom/events、html/webappapis）を区別する注記を追加 |
+
+テスト: 本体 143 件 + アダプタ 16 件、全合格。
+次は Phase 5 Step 5（Host 入力 → DOM dispatch、設計案承認済み）に進む。
+
 ## 第7回コードレビュー対応（2026-12-17、評価 A−）
 
 | Issue | 内容 | 対応 |

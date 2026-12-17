@@ -202,10 +202,19 @@ final class Page {
     private final class PageJsBridge implements com.github.jbk.javascript.JsHostBridge {
         private final long generation;
         private final JavaScriptEngine engine;
-        private final java.util.Map<Long, com.github.jbk.scheduler.Scheduler.Cancellable> timers =
+        private final java.util.Map<Long, TimerState> timers =
                 new java.util.concurrent.ConcurrentHashMap<>();
         private final java.util.concurrent.atomic.AtomicLong nextTimerId =
                 new java.util.concurrent.atomic.AtomicLong();
+
+        /**
+         * タイマーの登録状態。Scheduler へ投入する「前」に台帳へ登録し、
+         * ゼロ遅延タスクが即時実行されても登録状態が見えるようにする（Issue #10）。
+         */
+        private static final class TimerState {
+            private volatile com.github.jbk.scheduler.Scheduler.Cancellable cancellable;
+            private volatile boolean cancelled;
+        }
 
         PageJsBridge(long generation, JavaScriptEngine engine) {
             this.generation = generation;
@@ -222,37 +231,50 @@ final class Page {
         @Override
         public long scheduleTimer(Runnable callback, long delayMs, boolean repeat) {
             long id = nextTimerId.incrementAndGet();
-            scheduleInternal(id, callback, Math.max(0, delayMs), repeat);
+            TimerState timerState = new TimerState();
+            timers.put(id, timerState); // 登録状態を先に確立してから Scheduler へ投入する
+            scheduleInternal(id, timerState, callback, Math.max(0, delayMs), repeat);
             return id;
         }
 
-        private void scheduleInternal(long id, Runnable callback, long delayMs, boolean repeat) {
+        private void scheduleInternal(long id, TimerState timerState, Runnable callback,
+                                      long delayMs, boolean repeat) {
             var cancellable = runtime.scheduler().schedule(() -> {
-                if (!isCurrentGeneration()) {
-                    timers.remove(id);
+                if (!isCurrentGeneration() || timerState.cancelled) {
+                    timers.remove(id, timerState);
                     return;
                 }
-                if (!repeat && !timers.containsKey(id)) return; // キャンセル済み
-                if (!repeat) timers.remove(id);
+                if (!repeat) {
+                    timers.remove(id, timerState);
+                }
                 try {
                     callback.run();
                 } finally {
                     // JS を実行したタスクの後に描画する（microtask は Graal が
                     // コールバック境界で消化済み）
                     requestRender();
-                    if (repeat && isCurrentGeneration() && timers.containsKey(id)) {
-                        scheduleInternal(id, callback, delayMs, true);
+                    if (repeat && !timerState.cancelled && isCurrentGeneration()) {
+                        scheduleInternal(id, timerState, callback, delayMs, true);
+                    } else if (repeat) {
+                        timers.remove(id, timerState);
                     }
                 }
             }, java.time.Duration.ofMillis(delayMs));
-            timers.put(id, cancellable);
+            timerState.cancellable = cancellable;
+            if (timerState.cancelled) {
+                cancellable.cancel(); // 投入直前にキャンセルされていた場合
+            }
         }
 
         @Override
         public void cancelTimer(long timerId) {
-            var cancellable = timers.remove(timerId);
-            if (cancellable != null) {
-                cancellable.cancel();
+            TimerState timerState = timers.remove(timerId);
+            if (timerState != null) {
+                timerState.cancelled = true;
+                var cancellable = timerState.cancellable;
+                if (cancellable != null) {
+                    cancellable.cancel();
+                }
             }
         }
 

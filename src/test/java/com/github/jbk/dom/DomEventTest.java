@@ -34,8 +34,46 @@ class DomEventTest {
 
         inner.dispatchEvent(new Event("click", true, true));
         assertEquals(List.of("doc-capture", "outer-capture",
-                "inner-bubble", "inner-capture", // target では登録順
+                "inner-capture", "inner-bubble", // target では capture → non-capture（Issue #12）
                 "outer-bubble", "doc-bubble"), order);
+    }
+
+    @Test
+    void redispatchResetsStopFlagsButNotDefaultPrevented() {
+        DocumentImpl doc = doc();
+        Element inner = doc.getElementById("inner");
+        List<String> calls = new ArrayList<>();
+        boolean[] first = {true};
+        inner.addEventListener("click", e -> {
+            if (first[0]) {
+                e.stopPropagation();
+                e.preventDefault();
+            }
+        });
+        doc.addEventListener("click", e -> calls.add("doc"));
+        Event event = new Event("click", true, true);
+        inner.dispatchEvent(event);
+        assertEquals(List.of(), calls); // 1 回目は伝播停止
+        first[0] = false;
+        boolean notPrevented = inner.dispatchEvent(event); // 同じ Event を再 dispatch
+        assertEquals(List.of("doc"), calls, "2 回目は伝播停止フラグが解除されていること");
+        assertFalse(notPrevented, "defaultPrevented はリセットされないこと");
+    }
+
+    @Test
+    void listenerRemovedDuringDispatchIsNotInvoked() {
+        DocumentImpl doc = doc();
+        Element inner = doc.getElementById("inner");
+        List<String> calls = new ArrayList<>();
+        EventListener second = e -> calls.add("second");
+        inner.addEventListener("click", e -> {
+            calls.add("first");
+            inner.removeEventListener("click", second);
+        });
+        inner.addEventListener("click", second);
+        inner.dispatchEvent(new Event("click"));
+        assertEquals(List.of("first"), calls,
+                "dispatch 中に削除されたリスナーは実行されないこと（Issue #13）");
     }
 
     @Test

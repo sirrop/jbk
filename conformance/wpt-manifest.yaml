@@ -138,9 +138,12 @@ areas:
       - com.github.jbk.core.ScriptExecution (ScriptExecutionTest)
     supported:
       - GraalJS adapter (separate Gradle subproject, GraalVM Polyglot 24.1.2, UPL 1.0)
-      - one Realm (GraalVM Context) per PageContext; minimal host access (EXPLICIT, no class lookup, no IO)
+      - one Realm (GraalVM Context) per load; minimal host access (EXPLICIT, no class lookup, no IO)
       - DOM binding via wrappers + JS facade (createElement, textContent, attributes, querySelector, console)
       - inline scripts run in document order at load; mutations are re-rendered
+    notes:
+      - "Test262 は ECMAScript エンジン（GraalJS）の適合性の話であり、Web API の適合性は dom/events・html/webappapis の項目で扱う（両者を混同しない）"
+      - "Web API 側の進捗: addEventListener 等のイベント連携、タイマー、Promise/microtask のイベントループ統合は Phase 5 Step 1-4 で部分実装済み（wpt-manifest の dom/events、html/webappapis 参照）"
     not_supported:
       - external scripts (src), defer / async
-      - event binding (addEventListener), timers, Promise/microtask integration with the event loop
+      - Test262 スイート自体の実行（エンジン適合性は GraalJS 側の責任範囲）
