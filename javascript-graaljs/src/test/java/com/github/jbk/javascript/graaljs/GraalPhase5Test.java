@@ -247,6 +247,61 @@ class GraalPhase5Test {
         }
     }
 
+    /** http を固定 JSON に差し替える（loopback が使えない環境向け、ファクトリは JVM に 1 度だけ）。 */
+    @org.junit.jupiter.api.BeforeAll
+    static void installHttpStub() {
+        try {
+            java.net.URL.setURLStreamHandlerFactory(protocol -> {
+                if (!protocol.equals("http")) return null;
+                return new java.net.URLStreamHandler() {
+                    @Override
+                    protected java.net.URLConnection openConnection(java.net.URL url) {
+                        return new java.net.URLConnection(url) {
+                            @Override public void connect() { }
+
+                            @Override
+                            public java.io.InputStream getInputStream() {
+                                return new java.io.ByteArrayInputStream(
+                                        "{\"name\":\"jbk\",\"value\":42}"
+                                                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                            }
+
+                            @Override public String getContentType() {
+                                return "application/json; charset=UTF-8";
+                            }
+                        };
+                    }
+                };
+            });
+        } catch (Error alreadySet) {
+            // 設定済みの場合はそのまま使う
+        }
+    }
+
+    @Test
+    void fetchResolvesJsonAndRejectsBadScheme() throws Exception {
+        try (Harness h = new Harness()) {
+            h.load("<script>"
+                    + "fetch('http://api.test/data.json')"
+                    + "  .then(function (r) {"
+                    + "    console.log('status=' + r.status + ' ok=' + r.ok);"
+                    + "    return r.json();"
+                    + "  })"
+                    + "  .then(function (j) { console.log('json name=' + j.name + ' value=' + j.value); })"
+                    + "  .catch(function (e) { console.log('unexpected ' + e); });"
+                    + "fetch('ftp://example.test/x')"
+                    + "  .then(function () { console.log('ftp-should-not-resolve'); })"
+                    + "  .catch(function (e) { console.log('ftp rejected: ' + e.name); });"
+                    + "</script>");
+            assertTrue(h.waitFor(c -> c.stream().anyMatch(m -> m.contains("json name=jbk value=42")), 15),
+                    "console: " + h.console);
+            assertTrue(h.console.stream().anyMatch(m -> m.contains("status=200 ok=true")),
+                    "console: " + h.console);
+            assertTrue(h.waitFor(c -> c.stream().anyMatch(m -> m.contains("ftp rejected: TypeError")), 15),
+                    "console: " + h.console);
+        }
+    }
+
     @Test
     void timersDoNotSurviveReload() throws Exception {
         try (Harness h = new Harness()) {

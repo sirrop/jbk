@@ -335,6 +335,91 @@ final class Page {
             if (!isCurrentGeneration()) return;
             Page.this.requestRenderCoalesced();
         }
+
+        // ---- Fetch（Step 8） ----
+        // ページロードと同じ I/O プール・制約（スキーム、タイムアウト、サイズ上限）を使う
+
+        @Override
+        public void fetch(com.github.jbk.javascript.JsHostBridge.FetchRequest request,
+                          java.util.function.Consumer<com.github.jbk.javascript.JsHostBridge.FetchResult> completion) {
+            String method = request.method() == null ? "GET" : request.method().toUpperCase(java.util.Locale.ROOT);
+            if (!method.equals("GET") && !method.equals("HEAD")) {
+                completion.accept(com.github.jbk.javascript.JsHostBridge.FetchResult.failure(
+                        "Only GET and HEAD are supported (request bodies are not implemented)"));
+                return;
+            }
+            try {
+                runtime.ioExecutor().submit(() -> {
+                    var result = doFetch(request.url(), method);
+                    try {
+                        runtime.enqueueTask(() -> {
+                            if (isCurrentGeneration()) {
+                                completion.accept(result);
+                            }
+                        });
+                    } catch (IllegalStateException ignored) {
+                        // Runtime 停止中は破棄する
+                    }
+                });
+            } catch (RuntimeException e) {
+                completion.accept(com.github.jbk.javascript.JsHostBridge.FetchResult.failure(
+                        "Fetch could not be started: " + e.getMessage()));
+            }
+        }
+
+        private com.github.jbk.javascript.JsHostBridge.FetchResult doFetch(String url, String method) {
+            try {
+                java.net.URI uri = java.net.URI.create(url);
+                String scheme = uri.getScheme();
+                if (scheme == null || !ALLOWED_SCHEMES.contains(scheme.toLowerCase(java.util.Locale.ROOT))) {
+                    return com.github.jbk.javascript.JsHostBridge.FetchResult.failure(
+                            "Unsupported URL scheme: " + scheme);
+                }
+                java.net.URLConnection connection = uri.toURL().openConnection();
+                connection.setConnectTimeout(10_000);
+                connection.setReadTimeout(10_000);
+                int status = 200;
+                String statusText = "";
+                if (connection instanceof java.net.HttpURLConnection http) {
+                    http.setRequestMethod(method);
+                    http.setRequestProperty("User-Agent", "JavaBrowserKit/0.1");
+                    status = http.getResponseCode();
+                    statusText = http.getResponseMessage() == null ? "" : http.getResponseMessage();
+                }
+                java.util.Map<String, String> headers = new java.util.LinkedHashMap<>();
+                connection.getHeaderFields().forEach((name, values) -> {
+                    if (name != null && values != null && !values.isEmpty()) {
+                        headers.put(name, values.get(0));
+                    }
+                });
+                String body = "";
+                if (!method.equals("HEAD")) {
+                    java.io.InputStream in = null;
+                    try {
+                        in = connection.getInputStream();
+                    } catch (java.io.IOException e) {
+                        if (connection instanceof java.net.HttpURLConnection http) {
+                            in = http.getErrorStream(); // エラーステータスでも本文は読める
+                        }
+                        if (in == null) throw e;
+                    }
+                    java.io.InputStream stream = in;
+                    try (stream) {
+                        byte[] bytes = stream.readNBytes(MAX_CONTENT_BYTES + 1);
+                        if (bytes.length > MAX_CONTENT_BYTES) {
+                            return com.github.jbk.javascript.JsHostBridge.FetchResult.failure(
+                                    "Content exceeds size limit: " + MAX_CONTENT_BYTES + " bytes");
+                        }
+                        body = new String(bytes, Page.this.parseCharset(connection.getContentType()));
+                    }
+                }
+                return com.github.jbk.javascript.JsHostBridge.FetchResult.success(
+                        status, statusText, headers, body);
+            } catch (Exception e) {
+                return com.github.jbk.javascript.JsHostBridge.FetchResult.failure(
+                        "Fetch failed: " + e.getMessage());
+            }
+        }
     }
 
     /**

@@ -64,6 +64,18 @@ public final class GraalJavaScriptEngine implements JavaScriptEngine {
                 new IllegalStateException("JsHostBridge is not available for this page"));
     }
 
+    com.github.jbk.javascript.JsHostBridge requireBridgeForFetch() {
+        return requireBridge();
+    }
+
+    java.util.Optional<java.net.URI> pageLocation() {
+        return pageContext == null ? java.util.Optional.empty() : pageContext.getLocation();
+    }
+
+    boolean isClosed() {
+        return closed;
+    }
+
     long startTimer(Value callback, double delayMs, boolean repeat) {
         synchronized (lock) {
             checkRealmOpen();
@@ -202,6 +214,7 @@ public final class GraalJavaScriptEngine implements JavaScriptEngine {
               const hostDoc = globalThis.__jbk_document__;
               const hostTimers = globalThis.__jbk_timers__;
               const hostRaf = globalThis.__jbk_raf__;
+              const hostFetch = globalThis.__jbk_fetch__;
               const hostEvents = globalThis.__jbk_events__;
               // ファサードの同一性はホスト側の binding ID で管理し、
               // 到達不能になったファサードは WeakRef + FinalizationRegistry で
@@ -337,6 +350,29 @@ public final class GraalJavaScriptEngine implements JavaScriptEngine {
               globalThis.clearInterval = function (id) { hostTimers.clearInterval(id); };
               globalThis.requestAnimationFrame = function (cb) { return hostRaf.requestAnimationFrame(cb); };
               globalThis.cancelAnimationFrame = function (id) { hostRaf.cancelAnimationFrame(id); };
+              // --- Step 8: Fetch ---
+              globalThis.fetch = function (input, init) {
+                const url = String(input);
+                const method = init && init.method ? String(init.method) : 'GET';
+                return new Promise(function (resolve, reject) {
+                  hostFetch.start(url, method,
+                    function (hostResponse) { resolve(wrapResponse(hostResponse)); },
+                    function (message) { reject(new TypeError(String(message))); });
+                });
+              };
+              function wrapResponse(hr) {
+                return {
+                  get status() { return hr.getStatus(); },
+                  get statusText() { return hr.getStatusText(); },
+                  get ok() { return hr.isOk(); },
+                  get url() { return hr.getUrl(); },
+                  headers: {
+                    get(name) { return hr.getHeader(String(name)); },
+                  },
+                  text() { return Promise.resolve(hr.getBodyText()); },
+                  json() { return this.text().then(function (t) { return JSON.parse(t); }); },
+                };
+              }
               globalThis.Event = class Event {
                 constructor(type, options) {
                   const o = options || {};
@@ -388,6 +424,7 @@ public final class GraalJavaScriptEngine implements JavaScriptEngine {
                 bindings.putMember("__jbk_document__", jsDocument);
                 bindings.putMember("__jbk_timers__", new JsTimers(this));
                 bindings.putMember("__jbk_raf__", new JsAnimationFrame(this));
+                bindings.putMember("__jbk_fetch__", new JsFetch(this));
                 bindings.putMember("__jbk_events__", new JsEventFactory(this));
                 bindings.putMember("console", new JsConsole(this, consoleListener));
                 // window はグローバル自身を指す（Web の慣例に合わせる最小限の形）
@@ -399,6 +436,7 @@ public final class GraalJavaScriptEngine implements JavaScriptEngine {
                 bindings.removeMember("__jbk_document__");
                 bindings.removeMember("__jbk_timers__");
                 bindings.removeMember("__jbk_raf__");
+                bindings.removeMember("__jbk_fetch__");
                 bindings.removeMember("__jbk_events__");
             } catch (RuntimeException e) {
                 // 初期化途中の失敗で Context を残さない（Issue #6）。

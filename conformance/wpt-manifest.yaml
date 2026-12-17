@@ -126,8 +126,12 @@ areas:
 
   - wpt: fetch/api
     jbk_module: webapi.fetch
-    status: not-started
+    status: partial
     phase: 5
+    notes:
+      - "fetch()（GET / HEAD）が Promise<Response> を返す（I/O は JsHostBridge 経由）"
+      - "Response: status / statusText / ok / url / headers.get / text() / json()"
+      - "未対応: リクエストボディ送信、CORS、ストリーミング、Request/Headers クラス"
 
   - wpt: test262 (ECMAScript)
     jbk_module: javascript, javascript-graaljs (adapter)

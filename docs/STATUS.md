@@ -109,6 +109,18 @@ Gradle Wrapper はこのサンドボックスで Gradle デーモンが起動で
 
 テスト総数は 116 件、全合格。
 
+## Phase 5 Step 8 実装（2026-12-17、Fetch）
+
+- 設計は docs/PHASE5-STEP8-DESIGN.md。fetch() は Promise を返し、I/O は
+  JsHostBridge.fetch が I/O スレッドで実行、完了は Runtime スレッドへ戻る
+  （世代が変われば破棄）。相対 URL は Page の現在位置で解決する。
+- 制約はページロードと共有: スキーム http/https/file、タイムアウト 10 秒、
+  上限 5MB。メソッドは GET / HEAD のみ（ボディ送信は未実装と明示）。
+  HTTP エラーステータスは reject せず ok=false で解決する。
+- Response は status / statusText / ok / url / headers.get / text() / json()。
+  本文は全量メモリ保持（ストリーミング未実装）。CORS・認証情報は未実装と明示。
+- テスト: 本体 155 件 + アダプタ 20 件、全合格。
+
 ## Phase 5 Step 7 実装（2026-12-17、requestAnimationFrame）
 
 - JsHostBridge に requestAnimationFrame / cancelAnimationFrame を追加。

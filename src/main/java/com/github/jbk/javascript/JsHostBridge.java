@@ -37,6 +37,39 @@ public interface JsHostBridge {
     /** 描画パイプラインの再実行を要求する。 */
     void requestRender();
 
+    // ---- Fetch（Step 8） ----
+
+    /** Fetch のリクエスト。メソッドは GET / HEAD のみ対応する。 */
+    record FetchRequest(String url, String method) {
+    }
+
+    /**
+     * Fetch の結果。error が非 null の場合はネットワークレベルの失敗
+     * （Promise の reject 理由）。HTTP エラーステータスは成功として返す。
+     */
+    record FetchResult(int status, String statusText,
+                       java.util.Map<String, String> headers, String body, String error) {
+
+        public static FetchResult success(int status, String statusText,
+                                          java.util.Map<String, String> headers, String body) {
+            return new FetchResult(status, statusText, headers, body, null);
+        }
+
+        public static FetchResult failure(String error) {
+            return new FetchResult(0, "", java.util.Map.of(), "", error);
+        }
+
+        public boolean isSuccess() {
+            return error == null;
+        }
+    }
+
+    /**
+     * ネットワーク取得を I/O スレッドで実行し、完了を Runtime スレッドで
+     * completion へ渡す。ロード世代が変わっていたら完了は破棄される。
+     */
+    void fetch(FetchRequest request, java.util.function.Consumer<FetchResult> completion);
+
     /** このブリッジが現行のロード世代のものかどうか。 */
     boolean isCurrentGeneration();
 }

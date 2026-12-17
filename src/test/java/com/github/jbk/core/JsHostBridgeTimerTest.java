@@ -108,4 +108,65 @@ class JsHostBridgeTimerTest {
             runtime.stop();
         }
     }
+
+    @Test
+    void bridgeFetchReadsFileAndRejectsBadRequests() throws Exception {
+        AtomicReference<PageContext> contextRef = new AtomicReference<>();
+        JavaScriptEngineFactory factory = () -> new ProbeEngine(contextRef);
+        Runtime runtime = new Runtime(RuntimeConfiguration.builder(CANVAS)
+                .javaScriptEngineFactory(factory)
+                .build());
+        runtime.start();
+        try {
+            JbkPage page = runtime.createPage();
+            page.load("<p>x</p>");
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (page.getState() != PageState.READY && System.nanoTime() < deadline) {
+                Thread.sleep(10);
+            }
+            assertEquals(PageState.READY, page.getState());
+            JsHostBridge bridge = contextRef.get().getJsHostBridge().orElseThrow();
+
+            java.nio.file.Path file = java.nio.file.Files.createTempFile("jbk-fetch", ".json");
+            java.nio.file.Files.writeString(file, "{\"name\":\"jbk\"}");
+            try {
+                var latch = new CountDownLatch(1);
+                var resultRef = new AtomicReference<JsHostBridge.FetchResult>();
+                bridge.fetch(new JsHostBridge.FetchRequest(file.toUri().toString(), "GET"),
+                        result -> {
+                            resultRef.set(result);
+                            latch.countDown();
+                        });
+                assertTrue(latch.await(10, TimeUnit.SECONDS), "fetch の完了が届くこと");
+                var result = resultRef.get();
+                assertTrue(result.isSuccess(), "error: " + result.error());
+                assertEquals(200, result.status());
+                assertTrue(result.body().contains("\"jbk\""), "body: " + result.body());
+
+                var failLatch = new CountDownLatch(1);
+                var failRef = new AtomicReference<JsHostBridge.FetchResult>();
+                bridge.fetch(new JsHostBridge.FetchRequest("ftp://example.test/x", "GET"),
+                        r -> {
+                            failRef.set(r);
+                            failLatch.countDown();
+                        });
+                assertTrue(failLatch.await(10, TimeUnit.SECONDS));
+                assertFalse(failRef.get().isSuccess(), "未対応スキームは失敗になること");
+
+                var postRef = new AtomicReference<JsHostBridge.FetchResult>();
+                var postLatch = new CountDownLatch(1);
+                bridge.fetch(new JsHostBridge.FetchRequest(file.toUri().toString(), "POST"),
+                        r -> {
+                            postRef.set(r);
+                            postLatch.countDown();
+                        });
+                assertTrue(postLatch.await(10, TimeUnit.SECONDS));
+                assertFalse(postRef.get().isSuccess(), "POST は未実装として失敗になること");
+            } finally {
+                java.nio.file.Files.deleteIfExists(file);
+            }
+        } finally {
+            runtime.stop();
+        }
+    }
 }
