@@ -72,6 +72,36 @@ public final class JsEvent {
     }
 
     @HostAccess.Export
+    public Object getKey() {
+        return event instanceof com.github.jbk.dom.KeyboardEvent keyboard ? keyboard.getKey() : null;
+    }
+
+    @HostAccess.Export
+    public Object getCode() {
+        return event instanceof com.github.jbk.dom.KeyboardEvent keyboard ? keyboard.getCode() : null;
+    }
+
+    @HostAccess.Export
+    public boolean getCtrlKey() {
+        return event instanceof com.github.jbk.dom.KeyboardEvent keyboard && keyboard.getCtrlKey();
+    }
+
+    @HostAccess.Export
+    public boolean getAltKey() {
+        return event instanceof com.github.jbk.dom.KeyboardEvent keyboard && keyboard.getAltKey();
+    }
+
+    @HostAccess.Export
+    public boolean getShiftKey() {
+        return event instanceof com.github.jbk.dom.KeyboardEvent keyboard && keyboard.getShiftKey();
+    }
+
+    @HostAccess.Export
+    public boolean getMetaKey() {
+        return event instanceof com.github.jbk.dom.KeyboardEvent keyboard && keyboard.getMetaKey();
+    }
+
+    @HostAccess.Export
     public void preventDefault() {
         event.preventDefault();
     }

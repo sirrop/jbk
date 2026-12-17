@@ -190,6 +190,27 @@ class GraalPhase5Test {
     }
 
     @Test
+    void focusModelFromJavaScript() throws Exception {
+        try (Harness h = new Harness()) {
+            h.load("<button id=\"btn\">B</button><input id=\"field\">"
+                    + "<script>"
+                    + "var field = document.getElementById('field');"
+                    + "field.addEventListener('keydown', function (e) {"
+                    + "  console.log('field key=' + e.key + ' shift=' + e.shiftKey);"
+                    + "});"
+                    + "field.focus();"
+                    + "console.log('active=' + document.activeElement.id);"
+                    + "</script>");
+            assertTrue(h.waitFor(c -> c.stream().anyMatch(m -> m.contains("active=field")), 10),
+                    "console: " + h.console);
+            h.runtime.eventQueue().offer(new com.github.jbk.event.Events.KeyboardEvent(
+                    "key-down", "q", "q", false, false, true, false));
+            assertTrue(h.waitFor(c -> c.stream().anyMatch(m -> m.contains("field key=q shift=true")), 10),
+                    "console: " + h.console);
+        }
+    }
+
+    @Test
     void timersDoNotSurviveReload() throws Exception {
         try (Harness h = new Harness()) {
             h.load("<script>setTimeout(function () { console.log('stale-timer'); }, 300);</script>");

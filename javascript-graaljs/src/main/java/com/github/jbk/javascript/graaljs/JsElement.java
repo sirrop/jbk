@@ -75,4 +75,16 @@ public final class JsElement extends JsNode {
         List<Element> found = element().querySelectorAll(selector);
         return new JsNodeArray(engine, List.copyOf(found));
     }
+
+    @HostAccess.Export
+    public void focus() {
+        engine.checkRealmOpen();
+        element().focus();
+    }
+
+    @HostAccess.Export
+    public void blur() {
+        engine.checkRealmOpen();
+        element().blur();
+    }
 }

@@ -8,6 +8,9 @@ public interface Document extends Node {
 
     Element getDocumentElement();
 
+    /** フォーカス中の要素。なければ body（なければ documentElement）を返す（Step 6）。 */
+    Element getActiveElement();
+
     Element createElement(String tagName);
 
     Text createTextNode(String data);

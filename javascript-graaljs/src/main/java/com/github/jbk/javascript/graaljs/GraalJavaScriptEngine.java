@@ -200,6 +200,12 @@ public final class GraalJavaScriptEngine implements JavaScriptEngine {
                   get clientX() { return he.getClientX(); },
                   get clientY() { return he.getClientY(); },
                   get button() { return he.getButton(); },
+                  get key() { return he.getKey(); },
+                  get code() { return he.getCode(); },
+                  get ctrlKey() { return he.getCtrlKey(); },
+                  get altKey() { return he.getAltKey(); },
+                  get shiftKey() { return he.getShiftKey(); },
+                  get metaKey() { return he.getMetaKey(); },
                   preventDefault() { he.preventDefault(); },
                   stopPropagation() { he.stopPropagation(); },
                   stopImmediatePropagation() { he.stopImmediatePropagation(); },
@@ -262,6 +268,8 @@ public final class GraalJavaScriptEngine implements JavaScriptEngine {
                   w.setAttribute = function (n, v) { h.setAttribute(n, String(v)); };
                   w.hasAttribute = function (n) { return h.hasAttribute(n); };
                   w.removeAttribute = function (n) { h.removeAttribute(n); };
+                  w.focus = function () { h.focus(); };
+                  w.blur = function () { h.blur(); };
                   w.querySelector = function (s) { return wrapNode(h.querySelector(s)); };
                   w.querySelectorAll = function (s) { return wrapAll(h.querySelectorAll(s)); };
                 }
@@ -275,6 +283,7 @@ public final class GraalJavaScriptEngine implements JavaScriptEngine {
                 get documentElement() { return wrapNode(hostDoc.getDocumentElement()); },
                 get body() { return wrapNode(hostDoc.getBody()); },
                 getElementById(id) { return wrapNode(hostDoc.getElementById(id)); },
+                get activeElement() { return wrapNode(hostDoc.getActiveElement()); },
                 querySelector(s) { return wrapNode(hostDoc.querySelector(s)); },
                 querySelectorAll(s) { return wrapAll(hostDoc.querySelectorAll(s)); },
               };
@@ -302,6 +311,12 @@ public final class GraalJavaScriptEngine implements JavaScriptEngine {
                 get clientX() { return this.__hostEvent.getClientX(); }
                 get clientY() { return this.__hostEvent.getClientY(); }
                 get button() { return this.__hostEvent.getButton(); }
+                get key() { return this.__hostEvent.getKey(); }
+                get code() { return this.__hostEvent.getCode(); }
+                get ctrlKey() { return this.__hostEvent.getCtrlKey(); }
+                get altKey() { return this.__hostEvent.getAltKey(); }
+                get shiftKey() { return this.__hostEvent.getShiftKey(); }
+                get metaKey() { return this.__hostEvent.getMetaKey(); }
                 preventDefault() { this.__hostEvent.preventDefault(); }
                 stopPropagation() { this.__hostEvent.stopPropagation(); }
                 stopImmediatePropagation() { this.__hostEvent.stopImmediatePropagation(); }

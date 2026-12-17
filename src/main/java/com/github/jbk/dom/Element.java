@@ -29,6 +29,12 @@ public interface Element extends Node {
     /** 子要素のみのリスト（Text 等は含まない）。 */
     List<Element> getChildren();
 
+    /** この要素へフォーカスを移す（フォーカス可能な場合のみ、Step 6）。 */
+    void focus();
+
+    /** この要素がフォーカス中なら外す（Step 6）。 */
+    void blur();
+
     Element querySelector(String selectors);
 
     List<Element> querySelectorAll(String selectors);

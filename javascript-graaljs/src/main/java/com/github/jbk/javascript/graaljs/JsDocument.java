@@ -76,6 +76,12 @@ public final class JsDocument {
     }
 
     @HostAccess.Export
+    public JsNode getActiveElement() {
+        Element active = document().getActiveElement();
+        return active == null ? null : engine.wrap(active);
+    }
+
+    @HostAccess.Export
     public void addEventListener(String type, org.graalvm.polyglot.Value listener, boolean capture) {
         engine.addJsListener(document(), type, listener, capture);
     }

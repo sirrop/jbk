@@ -11,7 +11,7 @@
 | Phase 2 HTML / DOM MVP | 完了（部分対応） | 受け入れ条件サンプルをテスト化。対応範囲は conformance/wpt-manifest.yaml |
 | Phase 3 CSS / Rendering MVP | 完了（部分対応） | Parser / Cascade / Computed Style / Block Layout / Paint を実装し、Runtime の描画パイプラインへ接続。受け入れ条件（文字・背景・ブロック描画）を統合テストで担保 |
 | Phase 4 JavaScript MVP | 完了（部分対応） | GraalJS アダプタ（別モジュール javascript-graaljs）、Realm、DOM Binding、Console、ロード時スクリプト実行。イベント連携・タイマー等は Phase 5 |
-| Phase 5 Web API / 拡張 | 進行中（Step 1–5 完了） | JsHostBridge、DOM EventTarget、タイマー、JS リスナー連携、Host 入力 → DOM dispatch を実装。Fetch、requestAnimationFrame、Window API、フォーム API が未着手 |
+| Phase 5 Web API / 拡張 | 進行中（Step 1–6 完了） | JsHostBridge、DOM EventTarget、タイマー、JS リスナー連携、Host 入力 → DOM dispatch、Focus Model と KeyboardEvent を実装。Fetch、requestAnimationFrame、Window API、フォーム API が未着手 |
 | Phase 6 標準準拠の拡大 | 未着手 | Flexbox / Grid / WPT 導入 |
 
 ## 既存のクラス・インターフェース（主要なもの）
@@ -108,6 +108,27 @@ Gradle Wrapper はこのサンドボックスで Gradle デーモンが起動で
 | 8 | Gradle Wrapper / CI | ワークフローは用意済みだが連携権限（workflows）不足で未反映。Wrapper は jar がバイナリのためテキスト転送の連携では追加できず、通常環境での `gradle wrapper` 実行が残課題（ユーザー側作業） |
 
 テスト総数は 116 件、全合格。
+
+## Phase 5 Step 6 実装（2026-12-17、Focus Model と KeyboardEvent）
+
+設計は docs/PHASE5-STEP6-DESIGN.md。
+
+- フォーカスの状態と遷移イベントは DocumentImpl が管理する。
+  `Document.getActiveElement()`、`Element.focus()` / `blur()` を追加。
+  遷移時は blur → focusout（旧）→ focus → focusin（新）の順に発火する。
+- フォーカス可能要素とタブ順序（正の tabindex 昇順 → 文書順）を実装。
+  クリック（mousedown / click）でフォーカスが移り、フォーカス不可の場所では
+  body に戻る。Tab は keydown を dispatch し、preventDefault されなければ移動する。
+- `dom.KeyboardEvent`（key と修飾キー）を新設し、キーボード入力の配送先を
+  body 固定から activeElement に変更した。JS 側は `document.activeElement`、
+  `element.focus()` / `blur()`、イベントの key / code / 修飾キーを公開。
+- 未実装として明示: relatedTarget、KeyboardEvent の code（Host に情報なし）と
+  JS コンストラクタ、IME・キー入力の既定動作（文字入力）。
+- 既知の制約: インライン要素はレイアウトで独自のボックスを生成しないため、
+  ヒットテストでは行ボックスの所有要素（多くは body）が対象になる。
+  クリックでフォーカスを移すにはブロックレベルのボックスが必要で、
+  これはレイアウト側の今後の課題。
+- テスト: 本体 154 件 + アダプタ 18 件、全合格。
 
 ## 第9回コードレビュー対応（2026-12-17、評価 B+）
 

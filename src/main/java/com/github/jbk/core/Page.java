@@ -390,6 +390,16 @@ final class Page {
             if (domType == null) return;
             com.github.jbk.dom.EventTarget target = hitTarget(mouse.x(), mouse.y());
             if (target == null) return;
+            // Step 6: mousedown / click でフォーカスを更新する
+            if ((domType.equals("mousedown") || domType.equals("click"))
+                    && context.getDocument() instanceof com.github.jbk.dom.DocumentImpl docImpl) {
+                if (target instanceof com.github.jbk.dom.Element element
+                        && com.github.jbk.dom.DocumentImpl.isFocusable(element)) {
+                    docImpl.setFocus((com.github.jbk.dom.ElementImpl) element);
+                } else {
+                    docImpl.setFocus(null); // フォーカス不可なら body に戻す
+                }
+            }
             target.dispatchEvent(new com.github.jbk.dom.MouseEvent(
                     domType, true, true, mouse.x(), mouse.y(), mouse.button()));
             requestRenderCoalesced();
@@ -401,10 +411,18 @@ final class Page {
                 default -> null;
             };
             if (domType == null) return;
-            // フォーカスモデル未実装のため対象は body（なければ Document）
-            com.github.jbk.dom.EventTarget target = keyboardTarget();
-            if (target == null) return;
-            target.dispatchEvent(new com.github.jbk.dom.Event(domType, true, true));
+            var document = context.getDocument();
+            if (document == null) return;
+            // Step 6: 配送先は activeElement（フォーカス中要素、なければ body）
+            var domEvent = new com.github.jbk.dom.KeyboardEvent(
+                    domType, true, true, keyboard.key(),
+                    keyboard.ctrl(), keyboard.alt(), keyboard.shift(), keyboard.meta());
+            boolean notPrevented = document.getActiveElement().dispatchEvent(domEvent);
+            // Tab の既定動作: preventDefault されなければフォーカスを移動する
+            if (notPrevented && domType.equals("keydown") && "Tab".equals(keyboard.key())
+                    && document instanceof com.github.jbk.dom.DocumentImpl docImpl) {
+                docImpl.moveFocus(!keyboard.shift());
+            }
             requestRenderCoalesced();
         }
     }
@@ -430,13 +448,6 @@ final class Page {
         } catch (RuntimeException e) {
             coalescedRenderScheduled.set(false);
         }
-    }
-
-    private com.github.jbk.dom.EventTarget keyboardTarget() {
-        var document = context.getDocument();
-        if (document == null) return null;
-        var body = document.querySelector("body");
-        return body != null ? body : document;
     }
 
     /** 座標からイベント対象を決める。外れた場合は body、それもなければ Document。 */

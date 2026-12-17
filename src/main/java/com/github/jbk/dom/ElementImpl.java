@@ -12,6 +12,22 @@ import java.util.Map;
 /** Element の実装（Phase 2）。属性は挿入順を保持する。 */
 public final class ElementImpl extends NodeImpl implements Element {
 
+    @Override
+    public void focus() {
+        DocumentImpl document = getOwnerDocument();
+        if (document != null && DocumentImpl.isFocusable(this)) {
+            document.setFocus(this);
+        }
+    }
+
+    @Override
+    public void blur() {
+        DocumentImpl document = getOwnerDocument();
+        if (document != null && document.activeElementRaw() == this) {
+            document.setFocus(null);
+        }
+    }
+
     private final String localName;
     private final Map<String, String> attributes = new LinkedHashMap<>();
 

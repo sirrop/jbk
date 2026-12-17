@@ -54,6 +54,111 @@ public final class DocumentImpl extends NodeImpl implements Document {
         return root == null ? null : firstChildElement(root, "body");
     }
 
+    // ---- Focus Model（Phase 5 Step 6） ----
+
+    private ElementImpl activeElement;
+
+    @Override
+    public Element getActiveElement() {
+        if (activeElement != null) {
+            return activeElement;
+        }
+        Element body = getBody();
+        return body != null ? body : getDocumentElement();
+    }
+
+    /** フォーカス中の要素そのもの（未設定なら null）。Page の配送判定用。 */
+    ElementImpl activeElementRaw() {
+        return activeElement;
+    }
+
+    /**
+     * フォーカスを移す。null は「body に戻す（クリア）」を意味する。
+     * 遷移時は blur → focusout（旧）→ focus → focusin（新）の順に発火する。
+     * relatedTarget は未実装。
+     */
+    public void setFocus(ElementImpl newFocus) {
+        ElementImpl old = activeElement;
+        if (old == newFocus) return;
+        activeElement = newFocus;
+        if (old != null) {
+            old.dispatchEvent(new Event("blur", false, false));
+            old.dispatchEvent(new Event("focusout", true, false));
+        }
+        if (newFocus != null) {
+            newFocus.dispatchEvent(new Event("focus", false, false));
+            newFocus.dispatchEvent(new Event("focusin", true, false));
+        }
+    }
+
+    /** 要素がフォーカス可能かどうか（tabindex の有無とタグの性質で判定）。 */
+    public static boolean isFocusable(Element element) {
+        if (element.hasAttribute("tabindex")) {
+            return true;
+        }
+        return switch (element.getTagName().toLowerCase(java.util.Locale.ROOT)) {
+            case "a", "area" -> element.hasAttribute("href");
+            case "button", "select", "textarea" -> !element.hasAttribute("disabled");
+            case "input" -> !element.hasAttribute("disabled")
+                    && !"hidden".equals(element.getAttribute("type"));
+            default -> false;
+        };
+    }
+
+    private static int tabIndexValue(Element element) {
+        String raw = element.getAttribute("tabindex");
+        if (raw == null) return 0;
+        try {
+            return Integer.parseInt(raw.trim());
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    /** タブ順序の要素一覧（正の tabindex 昇順 → 残りを文書順）。 */
+    public List<Element> tabOrder() {
+        List<Element> all = new ArrayList<>();
+        collectElements(getDocumentElement(), all);
+        List<Element> positive = new ArrayList<>();
+        List<Element> rest = new ArrayList<>();
+        for (Element element : all) {
+            if (!isFocusable(element)) continue;
+            int value = tabIndexValue(element);
+            if (element.hasAttribute("tabindex") && value < 0) continue; // タブ順序には入らない
+            (value > 0 ? positive : rest).add(element);
+        }
+        positive.sort(java.util.Comparator.comparingInt(DocumentImpl::tabIndexValue));
+        List<Element> order = new ArrayList<>(positive);
+        order.addAll(rest);
+        return order;
+    }
+
+    private static void collectElements(Node node, List<Element> out) {
+        if (node == null) return;
+        if (node instanceof Element element) {
+            out.add(element);
+        }
+        NodeList children = node.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            collectElements(children.item(i), out);
+        }
+    }
+
+    /** タブ順序に従ってフォーカスを移動する。移動先がなければ false。 */
+    public boolean moveFocus(boolean forward) {
+        List<Element> order = tabOrder();
+        if (order.isEmpty()) return false;
+        int index = activeElement == null ? -1 : order.indexOf(activeElement);
+        Element next;
+        if (index < 0) {
+            next = forward ? order.get(0) : order.get(order.size() - 1);
+        } else {
+            next = order.get(Math.floorMod(index + (forward ? 1 : -1), order.size()));
+        }
+        setFocus((ElementImpl) next);
+        return true;
+    }
+
     private static Element firstChildElement(Element parent, String localName) {
         for (Element child : parent.getChildren()) {
             if (child instanceof ElementImpl impl && impl.getLocalName().equals(localName)) {
