@@ -1,81 +1,126 @@
-# Java Web Browser
+# Java Browser Kit (JBK)
 
-JavaFX の `WebView`（WebKit ベースの描画エンジン）を使った、タブ型のシンプルな Web ブラウザです。
-Java だけで「本物の Web ページ（HTML / CSS / JavaScript）」を表示できます。
+JVM 上で動作する汎用 Web ランタイムを提供するライブラリです。
 
-## 機能
+HTML / CSS / JavaScript で記述された Web コンテンツを Java アプリケーション上で
+実行・描画できる環境を提供します。特定の GUI フレームワークには依存せず、
+Host アプリケーションが提供する描画環境（Canvas）と入力イベントを通じて動作します。
 
-- タブブラウジング（`target="_blank"` のリンクも新しいタブで開く）
-- 戻る / 進む / 再読み込み / 停止 / ホーム
-- アドレスバー：URL をそのまま開くほか、キーワードを入れると DuckDuckGo で検索
-- ページタイトルをタブ名とウィンドウタイトルに反映
-- 読み込みプログレスバーとステータス表示
-- ブックマーク：追加・メニューからの移動・管理（削除）
-  - 保存先は `~/.java-web-browser/bookmarks.tsv`（タイトルと URL の TSV 形式）
-- ページ内検索（Ctrl+F）
-- ズーム（Ctrl++ / Ctrl+- / Ctrl+0）
-- JavaScript の `alert()` 表示、ポップアップハンドリング
+JBK は単なる HTML ビューアーやブラウザ UI ではありません。
+ブラウザ UI（アドレスバー、タブ、ブックマーク等）は非目標であり、
+Web 技術を実行するための独立したランタイムを目指します。
 
-## ショートカット
+- Package root: `com.github.jbk`
+- License: Apache License 2.0（[LICENSE](LICENSE)）
+- Platform: JVM（Java 17 以上）
+- Status: 基本設計書・実装仕様書 v0.1 に基づく初期実装
 
-| キー | 動作 |
-|---|---|
-| Ctrl+T | 新しいタブ |
-| Ctrl+W | タブを閉じる |
-| Ctrl+L | アドレスバーへ移動 |
-| Ctrl+F | ページ内検索 |
-| Ctrl+D | ブックマーク追加 |
-| Ctrl+R / F5 | 再読み込み |
-| Alt+← / Alt+→ | 戻る / 進む |
-| Ctrl++ / Ctrl+- / Ctrl+0 | ズーム変更 / リセット |
+## 実装状況
 
-## 必要なもの
+| フェーズ | 内容 | 状況 |
+|---|---|---|
+| Phase 0 | 基盤設計（パッケージ構成、公開 API、ライフサイクル、テスト環境） | ✅ 本リポジトリ |
+| Phase 1 | Runtime MVP（Runtime / Page / PageContext / JbkPage / Canvas / Renderer / EventQueue / EventLoop） | ✅ 実装済み・テストあり |
+| Phase 2 | HTML / DOM MVP | DOM の公開 API まで（実装は次フェーズ） |
+| Phase 3 | CSS / Rendering MVP | 未着手（DisplayList の中間層まで） |
+| Phase 4 | JavaScript MVP（GraalJS Adapter） | 抽象化まで（アダプタは未実装） |
 
-- JDK 17 以上
-- Maven 3.8 以上（初回実行時に JavaFX 21 を自動でダウンロードします）
+## 使い方（Host 側）
 
-## 実行方法
+```java
+import com.github.jbk.core.*;
+import com.github.jbk.event.Events;
+import com.github.jbk.rendering.*;
 
-```bash
-cd java-web-browser
-mvn javafx:run
+public class HostApp {
+    public static void main(String[] args) throws Exception {
+        // Host が描画環境を提供する
+        Canvas canvas = new Canvas() {
+            public int getWidth()  { return 800; }
+            public int getHeight() { return 600; }
+            public void invalidate() { /* Host の再描画要求 */ }
+        };
+
+        Runtime runtime = new Runtime(RuntimeConfiguration.builder(canvas)
+                .eventHandler(event -> System.out.println("event: " + event.type()))
+                .build());
+        runtime.start();
+
+        // Host へは内部 Page ではなく Facade だけが渡る
+        JbkPage page = runtime.createPage();
+        page.load("<!DOCTYPE html><html><body><p>Hello JBK</p></body></html>");
+
+        // 入力は Runtime の EventQueue へ投入する（Canvas はキューを持たない）
+        runtime.eventQueue().offer(Events.MouseEvent.click(10, 20, 1));
+
+        Thread.sleep(500);
+        System.out.println("page state: " + page.getState()); // READY
+
+        runtime.stop(); // TERMINATED（再起動は新しい Runtime で）
+    }
+}
 ```
 
-コンパイルだけ確認する場合:
+## アーキテクチャ
 
-```bash
-mvn compile
+```
+Host Application
+    |
+    |-- JbkPage (Public Facade)
+    +-- Host Renderer / Host Input
+            |
+            v
+       Runtime EventQueue
+            |
+            v
+    JBK Runtime（専用スレッドで自律動作）
+      Page / PageContext
+      HTML / CSS / DOM / JS / Event / Web APIs（フェーズごとに拡張）
+      Rendering Pipeline → DisplayList → Renderer → Canvas
 ```
 
-実行可能 JAR を作る場合（依存関係込みではありません。配布するなら `jpackage` の利用を推奨）:
+モジュール構成は仕様書 10 章のパッケージ構成案に従います。
+
+```
+com.github.jbk
+├── core        Runtime, RuntimeConfiguration, RuntimeState, Page(内部),
+│               PageContext, PageState, JbkPage
+├── dom         Node, Document, Element, Attr, Text, Comment, NodeList（API 確定・実装は Phase 2）
+├── html        HTML Engine（Phase 2）
+├── css         CSS Engine（Phase 3）
+├── javascript  JavaScriptEngine, JavaScriptEngineFactory（抽象化のみ）
+├── event       Event, EventQueue, EventHandler, Events
+├── rendering   Canvas, Renderer, DisplayList
+├── scheduler   Scheduler, RuntimeScheduler
+├── webapi      Web APIs（Phase 4 以降）
+├── host        Host Integration 補助
+└── utils       汎用ユーティリティ
+```
+
+### 設計上の制約（仕様書より）
+
+- Runtime は Host の UI クラスを直接参照しない。自身のイベントループを管理する。
+- Runtime 内部のサービス（Scheduler 等）を Host に直接公開しない。
+- Page 本体や PageContext を Host へ公開しない。公開は `JbkPage` Facade のみ。
+- DOM 操作・JavaScript 実行・イベント処理は Runtime スレッド上で行う。
+- TERMINATED / FAILED から RUNNING への遷移は禁止。再起動は新しい Runtime で。
+- JavaScript は独自実装せず、GraalJS 等を `JavaScriptEngine` 抽象の背後に置く。
+- JavaScript から JVM の任意クラスへアクセスできる設計にしない（最小権限）。
+
+## ビルドとテスト
 
 ```bash
+mvn test
 mvn package
 ```
 
-## 構成
+## ロードマップ
 
-```
-src/main/java/
-├── module-info.java
-└── com/example/javabrowser/
-    ├── Main.java          … アプリ本体（ウィンドウ、メニュー、ツールバー、ショートカット）
-    ├── BrowserTab.java    … 1タブ分の WebView / アドレスバー / 履歴 / ズーム / 検索
-    └── BookmarkStore.java … ブックマークの読み書き（TSV ファイルへ永続化）
-```
+仕様書 14 章のフェーズ順に進めます。
 
-## 既知の制限（WebView 由来）
-
-- ファイルのダウンロードは WebView が標準対応していないため未実装です
-  （リンクをクリックしても保存ダイアログは出ません）。
-- 動画サイトなど、一部のサイトは WebKit の対応状況により正しく表示できない場合があります。
-- Cookie は同一アプリ実行中は保持されますが、ブラウザ並みのプロファイル管理機能はありません。
-
-## 拡張アイデア
-
-- ダウンロード対応：`engine.locationProperty()` やリンクの URL を監視し、
-  `HttpURLConnection` で別途保存する
-- 履歴画面：開いたページを時系列で一覧表示する
-- 設定画面：ホームページと検索エンジンを切り替えられるようにする
-- 広告ブロック：`WebEngine` の `setUserAgent` やリクエスト遮断は標準では難しいため、
-  プロキシ層を挟む設計が必要
+1. **Phase 2**: HTML Tokenizer / Parser、DOM 実装（Node 操作、基本 Selector）、
+   仕様書のサンプル HTML から DOM を生成できること。
+2. **Phase 3**: CSS Parser / Selector Matching / Cascade / Computed Style、
+   Block Layout、Paint、Host Renderer による描画。
+3. **Phase 4**: GraalJS Adapter、Realm、DOM Binding、Console、Event Binding。
+   `document.createElement("div")` 等のサンプルが動くこと。

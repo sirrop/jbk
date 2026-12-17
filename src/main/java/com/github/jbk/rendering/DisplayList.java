@@ -1,0 +1,37 @@
+package com.github.jbk.rendering;
+
+import java.util.List;
+
+/**
+ * レイアウト結果から生成される描画命令の列（仕様書 9.3）。
+ *
+ * <p>描画命令と Host の具体的な描画実装を分離するための中間層。
+ * {@link Renderer} はこの命令列を Host の描画 API へ変換する。</p>
+ */
+public record DisplayList(List<DrawCommand> commands) {
+
+    public DisplayList {
+        commands = commands == null ? List.of() : List.copyOf(commands);
+    }
+
+    public static DisplayList empty() {
+        return new DisplayList(List.of());
+    }
+
+    public boolean isEmpty() {
+        return commands.isEmpty();
+    }
+
+    /** 描画命令。Phase 1 ではテキストと矩形のみ。Paint フェーズで拡張する。 */
+    public sealed interface DrawCommand {
+
+        /** テキスト描画。 */
+        record DrawText(String text, double x, double y, double fontSize) implements DrawCommand {
+        }
+
+        /** 矩形の塗りつぶし。color は CSS カラー文字列。 */
+        record FillRect(double x, double y, double width, double height, String color)
+                implements DrawCommand {
+        }
+    }
+}
