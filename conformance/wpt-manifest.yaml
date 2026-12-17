@@ -119,7 +119,19 @@ areas:
     phase: 5
 
   - wpt: test262 (ECMAScript)
-    jbk_module: javascript
-    status: not-started
+    jbk_module: javascript, javascript-graaljs (adapter)
+    status: partial
     note: JavaScript は独自実装せず GraalJS 等を利用するため、Test262 はエンジン側の適合性として扱う
     phase: 4
+    tests:
+      - com.github.jbk.core.GraalEngineDirectTest
+      - com.github.jbk.javascript.graaljs.GraalRuntimeIntegrationTest
+      - com.github.jbk.core.ScriptExecution (ScriptExecutionTest)
+    supported:
+      - GraalJS adapter (separate Gradle subproject, GraalVM Polyglot 24.1.2, UPL 1.0)
+      - one Realm (GraalVM Context) per PageContext; minimal host access (EXPLICIT, no class lookup, no IO)
+      - DOM binding via wrappers + JS facade (createElement, textContent, attributes, querySelector, console)
+      - inline scripts run in document order at load; mutations are re-rendered
+    not_supported:
+      - external scripts (src), defer / async
+      - event binding (addEventListener), timers, Promise/microtask integration with the event loop

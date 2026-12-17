@@ -1,5 +1,15 @@
 # Phase 4 実装計画: JavaScript MVP（GraalJS Adapter）
 
+> 実装状況（2026-12-17）: **実装完了**。ユーザーの判断で全体を Java 21 へ
+> 移行したうえで着手した。計画からの差異:
+> - アダプタは別 Gradle サブプロジェクト `javascript-graaljs` として分離
+>   （Java 21 移行後も本体の依存ゼロを維持するため）
+> - DOM Binding は HostAccess のラッパー + ブートストラップ JS の
+>   ファサードの二段構成（HostAccess がプロパティ形式を提供しないため）
+> - ラッパー同一性の JS 側キャッシュは WeakMap ではなく Map
+>   （ホストオブジェクトは WeakMap のキーにできないため）
+> - ライセンスは POM で確認し、polyglot / js-language ともに UPL 1.0
+
 第2回レビュー対応の完了後に着手する。目的は仕様書 Phase 4 の受け入れ条件:
 
 - JavaScript を実行できる

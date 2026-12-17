@@ -72,6 +72,7 @@ final class Page {
             // Phase 2: HTML を解析して Document を生成する
             context.setDocument(new com.github.jbk.html.parser.HtmlParser().parse(html));
             context.setLocation(null);
+            executeScripts();
             // READY は「描画まで完了」を意味するよう、描画の後に状態を遷移させる
             requestRender();
             state.set(PageState.READY);
@@ -114,6 +115,7 @@ final class Page {
             context.setSourceHtml(html);
             context.setDocument(new com.github.jbk.html.parser.HtmlParser().parse(html));
             context.setLocation(uri);
+            executeScripts();
             requestRender();
             state.set(PageState.READY);
         } catch (RuntimeException e) {
@@ -138,6 +140,37 @@ final class Page {
         if (state.get() == PageState.DISPOSED) return false;
         state.set(PageState.LOADING);
         return true;
+    }
+
+    /**
+     * Document 内の script 要素を文書順に実行する（Phase 4 MVP）。
+     *
+     * <p>対象はインラインスクリプトのみ。src 属性のある外部スクリプトの取得、
+     * defer / async は未対応（明示的にスキップする）。
+     * スクリプトの例外はページのロードを失敗させず、エラーハンドラへ報告して
+     * 次のスクリプトへ進む。</p>
+     */
+    private void executeScripts() {
+        var engineOpt = context.getJavaScriptEngine();
+        if (engineOpt.isEmpty() || !engineOpt.get().isAvailable()) return;
+        if (context.getDocument() == null) return;
+        JavaScriptEngine engine = engineOpt.get();
+        var scripts = context.getDocument().querySelectorAll("script");
+        for (com.github.jbk.dom.Element script : scripts) {
+            if (script.hasAttribute("src")) continue; // 外部スクリプトは未対応
+            String type = script.getAttribute("type");
+            if (type != null && !type.isBlank()
+                    && !type.equals("text/javascript") && !type.equals("application/javascript")) {
+                continue;
+            }
+            String source = script.getTextContent();
+            if (source == null || source.isBlank()) continue;
+            try {
+                engine.execute(source);
+            } catch (RuntimeException e) {
+                runtime.reportError(e);
+            }
+        }
     }
 
     private void ensureJavaScriptEngine() {

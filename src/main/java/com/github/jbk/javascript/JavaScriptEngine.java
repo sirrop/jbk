@@ -18,6 +18,15 @@ public interface JavaScriptEngine {
     void initialize(PageContext context);
 
     /**
+     * このエンジンが実際に JavaScript を実行できるか。
+     * 未設定エンジン（UNAVAILABLE）は false を返し、
+     * Page はスクリプト実行を静かにスキップする。
+     */
+    default boolean isAvailable() {
+        return true;
+    }
+
+    /**
      * ソースを評価し、結果を返す。
      * 結果の型はバインディング層が Web 標準に沿って変換したものとする。
      */

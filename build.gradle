@@ -13,13 +13,13 @@ repositories {
 // JBK 本体は特定の GUI フレームワーク・JavaScript エンジンに依存しない。
 // 依存はテスト用の JUnit のみ。
 java {
-    sourceCompatibility = JavaVersion.VERSION_17
+    sourceCompatibility = JavaVersion.VERSION_21
     targetCompatibility = JavaVersion.VERSION_17
 }
 
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
-    options.release = 17
+    options.release = 21
 }
 
 dependencies {

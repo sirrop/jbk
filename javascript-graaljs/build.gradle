@@ -1,0 +1,32 @@
+plugins {
+    id 'java-library'
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_21
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 21
+    options.encoding = 'UTF-8'
+}
+
+// GraalJS アダプタ（Phase 4）。本体は依存ゼロを維持し、
+// GraalVM への依存はこのサブプロジェクトに閉じる。
+// js-community は Community Edition 系（polyglot / js-community は POM のみの
+// アグリゲータで、実体は org.graalvm.js:js-language）。
+def graalVersion = '24.1.2'
+
+dependencies {
+    implementation project(':')
+    implementation "org.graalvm.polyglot:polyglot:${graalVersion}"
+    runtimeOnly "org.graalvm.polyglot:js-community:${graalVersion}"
+
+    testImplementation platform('org.junit:junit-bom:5.10.3')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.test {
+    useJUnitPlatform()
+}

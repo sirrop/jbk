@@ -37,7 +37,7 @@
 
 ## ビルドシステム
 
-- Gradle（`build.gradle` / `settings.gradle`）。Java 17。
+- Gradle（`build.gradle` / `settings.gradle`）。Java 21（2026-12-17 に 17 から移行）。
 - Gradle Wrapper は未同梱（初回に `gradle wrapper` で生成する）。
 - 注意: 開発用サンドボックス環境では Gradle デーモンが起動できないため、
   テスト検証は javac + JUnit Platform Console で代替している。
@@ -102,6 +102,35 @@ Gradle Wrapper はこのサンドボックスで Gradle デーモンが起動で
 | 8 | Gradle Wrapper / CI | ワークフローは用意済みだが連携権限（workflows）不足で未反映。Wrapper は jar がバイナリのためテキスト転送の連携では追加できず、通常環境での `gradle wrapper` 実行が残課題（ユーザー側作業） |
 
 テスト総数は 116 件、全合格。
+
+## Java 21 移行と Phase 4 実装（2026-12-17）
+
+ユーザーの判断により全体を Java 21 へ移行した（build.gradle、CI 案、README）。
+あわせて Phase 4（JavaScript MVP）を実装した。
+
+- 構成: 本体は依存ゼロを維持し、GraalJS アダプタは Gradle サブプロジェクト
+  `javascript-graaljs`（別モジュール `com.github.jbk.javascript.graaljs`）に分離。
+- 依存: `org.graalvm.polyglot:polyglot:24.1.2`（コンパイル）と
+  `org.graalvm.polyglot:js-community:24.1.2`（実行時）。
+  ライセンスは Maven Central の POM で確認: polyglot / js-language ともに
+  **UPL 1.0**（許容的ライセンス、Apache-2.0 と両立）。
+- Realm: PageContext ごとに GraalVM Context を 1 つ生成。HostAccess は
+  EXPLICIT、クラス検索禁止、IO なし、スレッド生成禁止。
+- DOM Binding: Java 実装は直接公開せずラッパー経由。HostAccess は
+  プロパティ形式のアクセスを提供しないため、`textContent` や
+  `document.body` 等のプロパティ API はブートストラップ JS の
+  ファサードで定義する（同一性は Java 側・JS 側双方のキャッシュで保持）。
+- Page はロード時にインライン script を文書順に実行し、結果を描画へ反映する。
+  外部スクリプト（src）、defer / async は未対応として明示的にスキップする。
+- ライフサイクル: Page dispose で Context を close。閉じた Realm への
+  アクセスは IllegalStateException で明示的に失敗する。
+- 検証環境の注意: このサンドボックスでは GraalJS はフォールバック
+  ランタイム（インタプリタ実行）で動作した。性能特性は GraalVM JDK 上と異なる。
+- テスト: 本体 126 件 + アダプタ 7 件、全合格
+  （アダプタのテストは Graal の jar を Maven Central から取得して実行）。
+
+未対応（Phase 5 以降）: イベント連携（addEventListener）、setTimeout 等の
+タイマー、Promise / microtask とイベントループの接続、外部スクリプトの取得。
 
 ## 第3回コードレビュー対応（2026-12-17）
 

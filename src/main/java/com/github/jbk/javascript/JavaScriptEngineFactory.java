@@ -24,6 +24,11 @@ public interface JavaScriptEngineFactory {
         }
 
         @Override
+        public boolean isAvailable() {
+            return false;
+        }
+
+        @Override
         public Object evaluate(String source) {
             throw new UnsupportedOperationException(
                     "JavaScript engine is not configured. Provide a JavaScriptEngineFactory (Phase 4: GraalJS adapter).");
