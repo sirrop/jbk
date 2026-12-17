@@ -109,10 +109,15 @@ com.github.jbk
 
 ## ビルドとテスト
 
+ビルドツールは Gradle を使います。
+
 ```bash
-mvn test
-mvn package
+gradle test
+gradle build
 ```
+
+Gradle Wrapper は同梱していないため、初回は手元の Gradle で
+`gradle wrapper` を実行して Wrapper を生成してください。
 
 ## ロードマップ
 

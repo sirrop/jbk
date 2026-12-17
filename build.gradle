@@ -1,0 +1,33 @@
+plugins {
+    id 'java'
+}
+
+group = 'com.github.jbk'
+version = '0.1.0-SNAPSHOT'
+description = 'Java Browser Kit (JBK) — JVM 上で動作する汎用 Web ランタイム'
+
+repositories {
+    mavenCentral()
+}
+
+// JBK 本体は特定の GUI フレームワーク・JavaScript エンジンに依存しない。
+// 依存はテスト用の JUnit のみ。
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 17
+}
+
+dependencies {
+    testImplementation platform('org.junit:junit-bom:5.10.3')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+}
