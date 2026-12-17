@@ -269,6 +269,55 @@ final class Page {
             }
         }
 
+        // ---- requestAnimationFrame（Step 7） ----
+        // フレームタスクは 16ms 間隔で Scheduler に投入し、同一フレームの
+        // コールバックをまとめて実行してから描画する
+
+        private final java.util.Map<Long, Runnable> frameCallbacks =
+                java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>());
+        private final java.util.concurrent.atomic.AtomicBoolean frameScheduled =
+                new java.util.concurrent.atomic.AtomicBoolean();
+        private final java.util.concurrent.atomic.AtomicLong nextFrameId =
+                new java.util.concurrent.atomic.AtomicLong();
+
+        @Override
+        public long requestAnimationFrame(Runnable callback) {
+            long id = nextFrameId.incrementAndGet();
+            frameCallbacks.put(id, callback);
+            ensureFrameScheduled();
+            return id;
+        }
+
+        @Override
+        public void cancelAnimationFrame(long frameId) {
+            frameCallbacks.remove(frameId);
+        }
+
+        private void ensureFrameScheduled() {
+            if (!frameScheduled.compareAndSet(false, true)) return;
+            try {
+                runtime.scheduler().schedule(() -> {
+                    frameScheduled.set(false);
+                    if (!isCurrentGeneration()) {
+                        frameCallbacks.clear();
+                        return;
+                    }
+                    java.util.List<Runnable> pending;
+                    synchronized (frameCallbacks) {
+                        pending = new java.util.ArrayList<>(frameCallbacks.values());
+                        frameCallbacks.clear();
+                    }
+                    for (Runnable callback : pending) {
+                        callback.run();
+                    }
+                    // コールバックの後に描画する（rAF の意味論）
+                    Page.this.requestRender();
+                }, java.time.Duration.ofMillis(16));
+            } catch (RuntimeException e) {
+                frameScheduled.set(false);
+            }
+        }
+
         @Override
         public void cancelTimer(long timerId) {
             TimerState timerState = timers.remove(timerId);

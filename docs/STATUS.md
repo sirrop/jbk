@@ -109,6 +109,16 @@ Gradle Wrapper はこのサンドボックスで Gradle デーモンが起動で
 
 テスト総数は 116 件、全合格。
 
+## Phase 5 Step 7 実装（2026-12-17、requestAnimationFrame）
+
+- JsHostBridge に requestAnimationFrame / cancelAnimationFrame を追加。
+  Page 実装は 16ms フレームで Scheduler に投入し、同一フレームのコールバックを
+  登録順にまとめて実行してから描画する（Issue #18 の集約と同じ枠組み）。
+- アダプタはコールバックへ DOMHighResTimeStamp 相当（Realm 生成からの
+  経過ミリ秒、数値）を渡す。再帰登録（アニメーションループ）、
+  cancelAnimationFrame、Realm 終了時の全解除を実装。
+- テスト: 本体 154 件 + アダプタ 19 件、全合格。
+
 ## Phase 5 Step 6 実装（2026-12-17、Focus Model と KeyboardEvent）
 
 設計は docs/PHASE5-STEP6-DESIGN.md。

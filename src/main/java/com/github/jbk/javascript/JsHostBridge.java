@@ -23,6 +23,17 @@ public interface JsHostBridge {
     /** タイマーを取り消す。存在しない ID は無視する。 */
     void cancelTimer(long timerId);
 
+    /**
+     * 次のフレーム（描画直前）に callback を実行する（Step 7）。
+     * 同一フレームに登録されたコールバックはまとめて実行される。
+     *
+     * @return requestAnimationFrame の ID
+     */
+    long requestAnimationFrame(Runnable callback);
+
+    /** requestAnimationFrame を取り消す。存在しない ID は無視する。 */
+    void cancelAnimationFrame(long frameId);
+
     /** 描画パイプラインの再実行を要求する。 */
     void requestRender();
 

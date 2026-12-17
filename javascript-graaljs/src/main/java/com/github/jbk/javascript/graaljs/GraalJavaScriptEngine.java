@@ -92,6 +92,46 @@ public final class GraalJavaScriptEngine implements JavaScriptEngine {
         callback.executeVoid();
     }
 
+    // ---- requestAnimationFrame（Step 7） ----
+
+    private final java.util.Map<Long, Value> animationFrameCallbacks = new java.util.HashMap<>();
+    private final long realmStartNanos = System.nanoTime();
+
+    long startAnimationFrame(Value callback) {
+        synchronized (lock) {
+            checkRealmOpen();
+            if (callback == null || !callback.canExecute()) {
+                throw new IllegalArgumentException("Animation frame callback must be a function");
+            }
+            var bridge = requireBridge();
+            long[] idHolder = new long[1];
+            long id = bridge.requestAnimationFrame(() -> fireAnimationFrame(idHolder[0]));
+            idHolder[0] = id;
+            animationFrameCallbacks.put(id, callback);
+            return id;
+        }
+    }
+
+    private void fireAnimationFrame(long id) {
+        Value callback;
+        synchronized (lock) {
+            callback = animationFrameCallbacks.remove(id);
+        }
+        if (callback == null) return; // キャンセル済み
+        // DOMHighResTimeStamp 相当: Realm 生成からの経過ミリ秒
+        double timestamp = (System.nanoTime() - realmStartNanos) / 1_000_000.0;
+        callback.execute(timestamp);
+    }
+
+    void stopAnimationFrame(long id) {
+        synchronized (lock) {
+            animationFrameCallbacks.remove(id);
+            if (pageContext != null) {
+                pageContext.getJsHostBridge().ifPresent(b -> b.cancelAnimationFrame(id));
+            }
+        }
+    }
+
     void stopTimer(long id) {
         synchronized (lock) {
             timerCallbacks.remove(id);
@@ -161,6 +201,7 @@ public final class GraalJavaScriptEngine implements JavaScriptEngine {
             (function () {
               const hostDoc = globalThis.__jbk_document__;
               const hostTimers = globalThis.__jbk_timers__;
+              const hostRaf = globalThis.__jbk_raf__;
               const hostEvents = globalThis.__jbk_events__;
               // ファサードの同一性はホスト側の binding ID で管理し、
               // 到達不能になったファサードは WeakRef + FinalizationRegistry で
@@ -294,6 +335,8 @@ public final class GraalJavaScriptEngine implements JavaScriptEngine {
               globalThis.setInterval = function (cb, ms) { return hostTimers.setInterval(cb, ms === undefined ? 0 : Number(ms)); };
               globalThis.clearTimeout = function (id) { hostTimers.clearTimeout(id); };
               globalThis.clearInterval = function (id) { hostTimers.clearInterval(id); };
+              globalThis.requestAnimationFrame = function (cb) { return hostRaf.requestAnimationFrame(cb); };
+              globalThis.cancelAnimationFrame = function (id) { hostRaf.cancelAnimationFrame(id); };
               globalThis.Event = class Event {
                 constructor(type, options) {
                   const o = options || {};
@@ -344,6 +387,7 @@ public final class GraalJavaScriptEngine implements JavaScriptEngine {
                 Value bindings = this.context.getBindings("js");
                 bindings.putMember("__jbk_document__", jsDocument);
                 bindings.putMember("__jbk_timers__", new JsTimers(this));
+                bindings.putMember("__jbk_raf__", new JsAnimationFrame(this));
                 bindings.putMember("__jbk_events__", new JsEventFactory(this));
                 bindings.putMember("console", new JsConsole(this, consoleListener));
                 // window はグローバル自身を指す（Web の慣例に合わせる最小限の形）
@@ -354,6 +398,7 @@ public final class GraalJavaScriptEngine implements JavaScriptEngine {
                 this.context.eval("js", BOOTSTRAP_JS);
                 bindings.removeMember("__jbk_document__");
                 bindings.removeMember("__jbk_timers__");
+                bindings.removeMember("__jbk_raf__");
                 bindings.removeMember("__jbk_events__");
             } catch (RuntimeException e) {
                 // 初期化途中の失敗で Context を残さない（Issue #6）。
@@ -406,6 +451,18 @@ public final class GraalJavaScriptEngine implements JavaScriptEngine {
                 });
             }
             timerCallbacks.clear();
+            if (pageContext != null) {
+                pageContext.getJsHostBridge().ifPresent(bridge -> {
+                    for (Long id : java.util.List.copyOf(animationFrameCallbacks.keySet())) {
+                        try {
+                            bridge.cancelAnimationFrame(id);
+                        } catch (RuntimeException ignored) {
+                            // 世代が変わっている場合は既に無効
+                        }
+                    }
+                });
+            }
+            animationFrameCallbacks.clear();
             for (var reg : jsListeners) {
                 try {
                     reg.node().removeEventListener(reg.type(), reg.wrapper(), reg.capture());

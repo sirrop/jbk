@@ -121,7 +121,8 @@ areas:
     notes:
       - "setTimeout / setInterval / clearTimeout / clearInterval（JsHostBridge 経由）"
       - "microtask は GraalJS のジョブキューに委譲し、タスク境界で消化されることを統合テストで確認"
-      - "未対応: requestAnimationFrame、Worker"
+      - "requestAnimationFrame / cancelAnimationFrame（16ms フレーム、描画直前に実行）"
+      - "未対応: Worker"
 
   - wpt: fetch/api
     jbk_module: webapi.fetch

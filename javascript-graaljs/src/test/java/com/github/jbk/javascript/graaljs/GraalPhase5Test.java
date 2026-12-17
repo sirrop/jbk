@@ -211,6 +211,43 @@ class GraalPhase5Test {
     }
 
     @Test
+    void animationFrameFiresBeforeRenderAndCanCancel() throws Exception {
+        try (Harness h = new Harness()) {
+            h.load("<p id=\"msg\">before</p>"
+                    + "<script>"
+                    + "var cancelled = requestAnimationFrame(function () {"
+                    + "  console.log('should-not-run');"
+                    + "});"
+                    + "cancelAnimationFrame(cancelled);"
+                    + "var frames = 0;"
+                    + "function loop(ts) {"
+                    + "  frames++;"
+                    + "  console.log('frame' + frames + ' ts=' + typeof ts);"
+                    + "  document.getElementById('msg').textContent = 'frame ' + frames;"
+                    + "  if (frames < 3) requestAnimationFrame(loop);"
+                    + "}"
+                    + "requestAnimationFrame(loop);"
+                    + "</script>");
+            assertTrue(h.waitFor(c -> c.stream().anyMatch(m -> m.contains("frame3")), 10),
+                    "console: " + h.console);
+            assertTrue(h.console.stream().noneMatch(m -> m.contains("should-not-run")),
+                    "cancelAnimationFrame が効くこと: " + h.console);
+            assertTrue(h.console.stream().anyMatch(m -> m.contains("frame1 ts=number")),
+                    "タイムスタンプが数値で渡ること: " + h.console);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            boolean seen = false;
+            while (System.nanoTime() < deadline) {
+                if (h.renderedTexts().stream().anyMatch(t -> t.contains("frame 3"))) {
+                    seen = true;
+                    break;
+                }
+                Thread.sleep(10);
+            }
+            assertTrue(seen, "rAF の DOM 変更が描画されること: " + h.renderedTexts());
+        }
+    }
+
+    @Test
     void timersDoNotSurviveReload() throws Exception {
         try (Harness h = new Harness()) {
             h.load("<script>setTimeout(function () { console.log('stale-timer'); }, 300);</script>");
