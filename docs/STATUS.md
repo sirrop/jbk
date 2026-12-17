@@ -11,7 +11,7 @@
 | Phase 2 HTML / DOM MVP | 完了（部分対応） | 受け入れ条件サンプルをテスト化。対応範囲は conformance/wpt-manifest.yaml |
 | Phase 3 CSS / Rendering MVP | 完了（部分対応） | Parser / Cascade / Computed Style / Block Layout / Paint を実装し、Runtime の描画パイプラインへ接続。受け入れ条件（文字・背景・ブロック描画）を統合テストで担保 |
 | Phase 4 JavaScript MVP | 完了（部分対応） | GraalJS アダプタ（別モジュール javascript-graaljs）、Realm、DOM Binding、Console、ロード時スクリプト実行。イベント連携・タイマー等は Phase 5 |
-| Phase 5 Web API / 拡張 | 未着手 | 仕様追補で定義済み |
+| Phase 5 Web API / 拡張 | 進行中（Step 1–4 完了） | JsHostBridge、DOM EventTarget、タイマー、JS リスナー連携を実装。Step 5（Host 入力 → DOM dispatch、ヒットテスト）と Fetch 等が未着手 |
 | Phase 6 標準準拠の拡大 | 未着手 | Flexbox / Grid / WPT 導入 |
 
 ## 既存のクラス・インターフェース（主要なもの）
@@ -118,6 +118,21 @@ Gradle Wrapper はこのサンドボックスで Gradle デーモンが起動で
 
 Phase 5 の進め方として、イベントループ統合の設計書
 （docs/PHASE5-DESIGN.md）を作成した。実装は設計レビュー後に着手する。
+
+## Phase 5 実装（2026-12-17、設計承認後）
+
+設計書 docs/PHASE5-DESIGN.md の Step 1–4 を実装した。
+
+| Step | 内容 | 状況 |
+|---|---|---|
+| 1 | JsHostBridge SPI（javascript パッケージ）と Page 実装。ロード世代ごとの生成、RuntimeScheduler 裏付け、コールバック後の再描画要求 | 完了 |
+| 2 | dom.Event / EventTarget / EventListener と伝播アルゴリズム（capture → target → bubble、stopPropagation / stopImmediatePropagation、once、preventDefault）。リスナー例外は伝播を続け、完了後に EventDispatchException で報告 | 完了 |
+| 3 | アダプタの setTimeout / setInterval / clearTimeout / clearInterval。microtask（Promise）が次のマクロタスクより前に消化されることを統合テストで確認 | 完了 |
+| 4 | アダプタの addEventListener / removeEventListener / dispatchEvent と Event コンストラクタ。Realm の close 時にタイマーとリスナーをすべて解除。古い Realm のタイマーが発火しないことを統合テストで確認 | 完了 |
+| 5 | Host 入力 → DOM dispatch（LayoutBox ヒットテスト） | 未着手（次ステップ） |
+
+テスト: 本体 140 件 + アダプタ 16 件、全合格
+（検証は javac + JUnit Platform Console。Gradle 実行は従来どおり未確認）。
 
 ## 第6回コードレビュー対応（2026-12-17、評価 A−）
 

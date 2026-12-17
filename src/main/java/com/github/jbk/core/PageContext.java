@@ -2,6 +2,7 @@ package com.github.jbk.core;
 
 import com.github.jbk.dom.Document;
 import com.github.jbk.javascript.JavaScriptEngine;
+import com.github.jbk.javascript.JsHostBridge;
 
 import java.net.URI;
 import java.util.Optional;
@@ -21,6 +22,7 @@ public final class PageContext {
 
     private Document document;
     private JavaScriptEngine javaScriptEngine;
+    private JsHostBridge jsHostBridge;
     private String sourceHtml;
     private URI location;
     private int width;
@@ -39,6 +41,11 @@ public final class PageContext {
     /** この Page の JavaScript エンジン。未生成なら empty。 */
     public Optional<JavaScriptEngine> getJavaScriptEngine() {
         return Optional.ofNullable(javaScriptEngine);
+    }
+
+    /** JavaScript エンジン向けのホストブリッジ（Phase 5）。未設定なら empty。 */
+    public Optional<JsHostBridge> getJsHostBridge() {
+        return Optional.ofNullable(jsHostBridge);
     }
 
     /** 最後にロードされた HTML ソース。 */
@@ -66,6 +73,10 @@ public final class PageContext {
 
     void setJavaScriptEngine(JavaScriptEngine engine) {
         this.javaScriptEngine = engine;
+    }
+
+    void setJsHostBridge(JsHostBridge bridge) {
+        this.jsHostBridge = bridge;
     }
 
     void setSourceHtml(String sourceHtml) {

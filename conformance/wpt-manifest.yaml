@@ -105,14 +105,22 @@ areas:
     phase: 6
 
   - wpt: dom/events
-    jbk_module: event, webapi
-    status: not-started
+    jbk_module: dom, javascript-graaljs
+    status: partial
     phase: 5
+    notes:
+      - "Event / EventTarget と capture・target・bubble 伝播を実装"
+      - "JS バインディング（addEventListener / dispatchEvent / Event コンストラクタ）"
+      - "未対応: CustomEvent 等のサブクラス、Host 入力からの dispatch（Step 5）"
 
   - wpt: html/webappapis (timers, microtask)
-    jbk_module: webapi, scheduler
-    status: not-started
+    jbk_module: javascript, scheduler, javascript-graaljs
+    status: partial
     phase: 5
+    notes:
+      - "setTimeout / setInterval / clearTimeout / clearInterval（JsHostBridge 経由）"
+      - "microtask は GraalJS のジョブキューに委譲し、タスク境界で消化されることを統合テストで確認"
+      - "未対応: requestAnimationFrame、Worker"
 
   - wpt: fetch/api
     jbk_module: webapi.fetch

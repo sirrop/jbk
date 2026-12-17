@@ -190,9 +190,81 @@ final class Page {
             }
         });
         context.setJavaScriptEngine(null);
+        context.setJsHostBridge(null);
         JavaScriptEngine engine = runtime.configuration().getJavaScriptEngineFactory().create();
         engine.initialize(context);
         context.setJavaScriptEngine(engine);
+        // ブリッジはロード世代ごとに作り直し、古い Realm のタイマーを無効化する
+        context.setJsHostBridge(new PageJsBridge(loadGeneration.get(), engine));
+    }
+
+    /** JsHostBridge の Page 実装（Phase 5）。RuntimeScheduler に裏付けられる。 */
+    private final class PageJsBridge implements com.github.jbk.javascript.JsHostBridge {
+        private final long generation;
+        private final JavaScriptEngine engine;
+        private final java.util.Map<Long, com.github.jbk.scheduler.Scheduler.Cancellable> timers =
+                new java.util.concurrent.ConcurrentHashMap<>();
+        private final java.util.concurrent.atomic.AtomicLong nextTimerId =
+                new java.util.concurrent.atomic.AtomicLong();
+
+        PageJsBridge(long generation, JavaScriptEngine engine) {
+            this.generation = generation;
+            this.engine = engine;
+        }
+
+        @Override
+        public boolean isCurrentGeneration() {
+            return generation == loadGeneration.get()
+                    && state.get() != PageState.DISPOSED
+                    && context.getJavaScriptEngine().filter(e -> e == engine).isPresent();
+        }
+
+        @Override
+        public long scheduleTimer(Runnable callback, long delayMs, boolean repeat) {
+            long id = nextTimerId.incrementAndGet();
+            scheduleInternal(id, callback, Math.max(0, delayMs), repeat);
+            return id;
+        }
+
+        private void scheduleInternal(long id, Runnable callback, long delayMs, boolean repeat) {
+            var cancellable = runtime.scheduler().schedule(() -> {
+                if (!isCurrentGeneration()) {
+                    timers.remove(id);
+                    return;
+                }
+                if (!repeat && !timers.containsKey(id)) return; // キャンセル済み
+                if (!repeat) timers.remove(id);
+                try {
+                    callback.run();
+                } finally {
+                    // JS を実行したタスクの後に描画する（microtask は Graal が
+                    // コールバック境界で消化済み）
+                    requestRender();
+                    if (repeat && isCurrentGeneration() && timers.containsKey(id)) {
+                        scheduleInternal(id, callback, delayMs, true);
+                    }
+                }
+            }, java.time.Duration.ofMillis(delayMs));
+            timers.put(id, cancellable);
+        }
+
+        @Override
+        public void cancelTimer(long timerId) {
+            var cancellable = timers.remove(timerId);
+            if (cancellable != null) {
+                cancellable.cancel();
+            }
+        }
+
+        @Override
+        public void requestRender() {
+            if (!isCurrentGeneration()) return;
+            try {
+                runtime.enqueueTask(Page.this::requestRender);
+            } catch (IllegalStateException ignored) {
+                // Runtime 停止中は破棄する
+            }
+        }
     }
 
     /**
@@ -279,6 +351,7 @@ final class Page {
             }
         });
         context.setJavaScriptEngine(null);
+        context.setJsHostBridge(null);
         runtime.unregisterPage(this);
     }
 

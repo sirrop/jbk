@@ -7,7 +7,7 @@ package com.github.jbk.dom;
  * DOM は単なるデータ構造ではなく、変更通知や CSS 再計算の基盤となるため、
  * 実装は変更を Rendering Pipeline へ伝達できる構造にすること。</p>
  */
-public interface Node {
+public interface Node extends EventTarget {
 
     short ELEMENT_NODE = 1;
     short ATTRIBUTE_NODE = 2;

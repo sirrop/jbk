@@ -47,6 +47,107 @@ public final class GraalJavaScriptEngine implements JavaScriptEngine {
     private JsDocument jsDocument;
     private volatile boolean closed;
 
+    // ---- Phase 5: タイマーとイベントリスナーの登録台帳 ----
+    // Realm の close 時にすべて解除し、破棄済み Realm の参照を残さない
+
+    private final java.util.Map<Long, Value> timerCallbacks = new java.util.HashMap<>();
+    private final java.util.List<JsListenerRegistration> jsListeners = new java.util.ArrayList<>();
+
+    private record JsListenerRegistration(com.github.jbk.dom.Node node, String type,
+                                          com.github.jbk.dom.EventListener wrapper,
+                                          boolean capture, Value function) {
+    }
+
+    private com.github.jbk.javascript.JsHostBridge requireBridge() {
+        checkRealmOpen();
+        return pageContext.getJsHostBridge().orElseThrow(() ->
+                new IllegalStateException("JsHostBridge is not available for this page"));
+    }
+
+    long startTimer(Value callback, double delayMs, boolean repeat) {
+        synchronized (lock) {
+            checkRealmOpen();
+            if (callback == null || !callback.canExecute()) {
+                throw new IllegalArgumentException("Timer callback must be a function");
+            }
+            var bridge = requireBridge();
+            long[] idHolder = new long[1];
+            long id = bridge.scheduleTimer(() -> fireTimer(idHolder[0], repeat),
+                    Math.max(0, (long) delayMs), repeat);
+            idHolder[0] = id;
+            timerCallbacks.put(id, callback);
+            return id;
+        }
+    }
+
+    private void fireTimer(long id, boolean repeat) {
+        Value callback;
+        synchronized (lock) {
+            callback = timerCallbacks.get(id);
+            if (!repeat) {
+                timerCallbacks.remove(id);
+            }
+        }
+        if (callback == null) return; // キャンセル済み
+        callback.executeVoid();
+    }
+
+    void stopTimer(long id) {
+        synchronized (lock) {
+            timerCallbacks.remove(id);
+            if (pageContext != null) {
+                pageContext.getJsHostBridge().ifPresent(b -> b.cancelTimer(id));
+            }
+        }
+    }
+
+    void addJsListener(com.github.jbk.dom.Node node, String type, Value function, boolean capture) {
+        synchronized (lock) {
+            checkRealmOpen();
+            if (function == null || !function.canExecute()) {
+                throw new IllegalArgumentException("Event listener must be a function");
+            }
+            for (var reg : jsListeners) {
+                if (reg.node() == node && reg.type().equals(type)
+                        && reg.capture() == capture && reg.function().equals(function)) {
+                    return; // 重複登録は無視
+                }
+            }
+            com.github.jbk.dom.EventListener wrapper = event -> {
+                JsEvent jsEvent = new JsEvent(this, event);
+                try {
+                    function.executeVoid(jsEvent);
+                } catch (RuntimeException e) {
+                    // リスナー例外は伝播を止めず、コンソールへ報告する
+                    consoleListener.accept("error: " + e.getMessage());
+                }
+            };
+            jsListeners.add(new JsListenerRegistration(node, type, wrapper, capture, function));
+            node.addEventListener(type, wrapper, capture);
+        }
+    }
+
+    void removeJsListener(com.github.jbk.dom.Node node, String type, Value function, boolean capture) {
+        synchronized (lock) {
+            jsListeners.removeIf(reg -> {
+                boolean match = reg.node() == node && reg.type().equals(type)
+                        && reg.capture() == capture && reg.function().equals(function);
+                if (match) {
+                    node.removeEventListener(type, reg.wrapper(), capture);
+                }
+                return match;
+            });
+        }
+    }
+
+    /** イベントの target / currentTarget を JS へ渡す形に変換する。 */
+    Object wrapTarget(com.github.jbk.dom.EventTarget target) {
+        if (target == null) return null;
+        if (target instanceof Document) return jsDocument;
+        if (target instanceof Node node) return wrap(node);
+        return null;
+    }
+
     GraalJavaScriptEngine(Consumer<String> consoleListener) {
         this.consoleListener = consoleListener;
     }
@@ -59,6 +160,8 @@ public final class GraalJavaScriptEngine implements JavaScriptEngine {
     private static final String BOOTSTRAP_JS = """
             (function () {
               const hostDoc = globalThis.__jbk_document__;
+              const hostTimers = globalThis.__jbk_timers__;
+              const hostEvents = globalThis.__jbk_events__;
               // ファサードの同一性はホスト側の binding ID で管理し、
               // 到達不能になったファサードは WeakRef + FinalizationRegistry で
               // 保持し続けない（Issue #5）。未対応環境では強参照にフォールバックする。
@@ -79,6 +182,49 @@ public final class GraalJavaScriptEngine implements JavaScriptEngine {
                 const out = [];
                 for (let i = 0; i < list.length; i++) out.push(wrapNode(list[i]));
                 return out;
+              }
+              function wrapTarget(t) {
+                if (t === null || t === undefined) return null;
+                if (t === hostDoc) return globalThis.document;
+                return wrapNode(t);
+              }
+              function wrapEvent(he) {
+                return {
+                  get type() { return he.getType(); },
+                  get target() { return wrapTarget(he.getTarget()); },
+                  get currentTarget() { return wrapTarget(he.getCurrentTarget()); },
+                  get bubbles() { return he.getBubbles(); },
+                  get cancelable() { return he.getCancelable(); },
+                  get defaultPrevented() { return he.getDefaultPrevented(); },
+                  get eventPhase() { return he.getEventPhase(); },
+                  preventDefault() { he.preventDefault(); },
+                  stopPropagation() { he.stopPropagation(); },
+                  stopImmediatePropagation() { he.stopImmediatePropagation(); },
+                  __hostEvent: he,
+                };
+              }
+              // リスナー登録の同一性管理（ファサードごとに保持する）
+              function attachListenerApi(w, host) {
+                const reg = new Map();
+                w.addEventListener = function (type, fn, capture) {
+                  const cap = !!capture;
+                  const key = String(type) + '|' + cap;
+                  let byKey = reg.get(fn);
+                  if (!byKey) { byKey = new Map(); reg.set(fn, byKey); }
+                  if (byKey.has(key)) return;
+                  const closure = function (hostEv) { fn(wrapEvent(hostEv)); };
+                  byKey.set(key, closure);
+                  host.addEventListener(String(type), closure, cap);
+                };
+                w.removeEventListener = function (type, fn, capture) {
+                  const cap = !!capture;
+                  const key = String(type) + '|' + cap;
+                  const byKey = reg.get(fn);
+                  if (!byKey || !byKey.has(key)) return;
+                  host.removeEventListener(String(type), byKey.get(key), cap);
+                  byKey.delete(key);
+                };
+                w.dispatchEvent = function (ev) { return host.dispatchEvent(ev.__hostEvent); };
               }
               function wrapNode(h) {
                 if (h === null || h === undefined) return null;
@@ -102,6 +248,7 @@ public final class GraalJavaScriptEngine implements JavaScriptEngine {
                   hasChildNodes() { return h.hasChildNodes(); },
                 };
                 Object.defineProperty(w, '__host', { value: h });
+                attachListenerApi(w, h);
                 if (typeof h.getTagName === 'function') {
                   Object.defineProperties(w, {
                     tagName: { get() { return h.getTagName(); } },
@@ -119,7 +266,7 @@ public final class GraalJavaScriptEngine implements JavaScriptEngine {
                 registry.register(w, id);
                 return w;
               }
-              globalThis.document = {
+              const documentFacade = {
                 createElement(t) { return wrapNode(hostDoc.createElement(t)); },
                 createTextNode(t) { return wrapNode(hostDoc.createTextNode(t)); },
                 get documentElement() { return wrapNode(hostDoc.getDocumentElement()); },
@@ -127,6 +274,31 @@ public final class GraalJavaScriptEngine implements JavaScriptEngine {
                 getElementById(id) { return wrapNode(hostDoc.getElementById(id)); },
                 querySelector(s) { return wrapNode(hostDoc.querySelector(s)); },
                 querySelectorAll(s) { return wrapAll(hostDoc.querySelectorAll(s)); },
+              };
+              attachListenerApi(documentFacade, hostDoc);
+              globalThis.document = documentFacade;
+              // --- Phase 5: タイマーと Event コンストラクタ ---
+              globalThis.setTimeout = function (cb, ms) { return hostTimers.setTimeout(cb, ms === undefined ? 0 : Number(ms)); };
+              globalThis.setInterval = function (cb, ms) { return hostTimers.setInterval(cb, ms === undefined ? 0 : Number(ms)); };
+              globalThis.clearTimeout = function (id) { hostTimers.clearTimeout(id); };
+              globalThis.clearInterval = function (id) { hostTimers.clearInterval(id); };
+              globalThis.Event = class Event {
+                constructor(type, options) {
+                  const o = options || {};
+                  Object.defineProperty(this, '__hostEvent', {
+                    value: hostEvents.create(String(type), !!o.bubbles, !!o.cancelable),
+                  });
+                }
+                get type() { return this.__hostEvent.getType(); }
+                get target() { return wrapTarget(this.__hostEvent.getTarget()); }
+                get currentTarget() { return wrapTarget(this.__hostEvent.getCurrentTarget()); }
+                get bubbles() { return this.__hostEvent.getBubbles(); }
+                get cancelable() { return this.__hostEvent.getCancelable(); }
+                get defaultPrevented() { return this.__hostEvent.getDefaultPrevented(); }
+                get eventPhase() { return this.__hostEvent.getEventPhase(); }
+                preventDefault() { this.__hostEvent.preventDefault(); }
+                stopPropagation() { this.__hostEvent.stopPropagation(); }
+                stopImmediatePropagation() { this.__hostEvent.stopImmediatePropagation(); }
               };
             })();
             """;
@@ -150,6 +322,8 @@ public final class GraalJavaScriptEngine implements JavaScriptEngine {
                 this.jsDocument = new JsDocument(this, context);
                 Value bindings = this.context.getBindings("js");
                 bindings.putMember("__jbk_document__", jsDocument);
+                bindings.putMember("__jbk_timers__", new JsTimers(this));
+                bindings.putMember("__jbk_events__", new JsEventFactory(this));
                 bindings.putMember("console", new JsConsole(this, consoleListener));
                 // window はグローバル自身を指す（Web の慣例に合わせる最小限の形）
                 this.context.eval("js", "globalThis.window = globalThis;");
@@ -158,6 +332,8 @@ public final class GraalJavaScriptEngine implements JavaScriptEngine {
                 // ブートストラップ JS でファサードとして定義する
                 this.context.eval("js", BOOTSTRAP_JS);
                 bindings.removeMember("__jbk_document__");
+                bindings.removeMember("__jbk_timers__");
+                bindings.removeMember("__jbk_events__");
             } catch (RuntimeException e) {
                 // 初期化途中の失敗で Context を残さない（Issue #6）。
                 // Page 側にも登録されないため、ここで解放しないと回収されない。
@@ -195,6 +371,28 @@ public final class GraalJavaScriptEngine implements JavaScriptEngine {
         synchronized (lock) {
             if (closed) return;
             closed = true;
+            // Phase 5: この Realm が登録したタイマーとリスナーをすべて解除し、
+            // 破棄済み Realm の Value が DOM や Scheduler に残らないようにする
+            if (pageContext != null) {
+                pageContext.getJsHostBridge().ifPresent(bridge -> {
+                    for (Long id : java.util.List.copyOf(timerCallbacks.keySet())) {
+                        try {
+                            bridge.cancelTimer(id);
+                        } catch (RuntimeException ignored) {
+                            // 世代が変わっている場合は既に無効
+                        }
+                    }
+                });
+            }
+            timerCallbacks.clear();
+            for (var reg : jsListeners) {
+                try {
+                    reg.node().removeEventListener(reg.type(), reg.wrapper(), reg.capture());
+                } catch (RuntimeException ignored) {
+                    // ノード側の状態に依存せず解除を試みる
+                }
+            }
+            jsListeners.clear();
             if (context != null) {
                 context.close(true);
                 context = null;

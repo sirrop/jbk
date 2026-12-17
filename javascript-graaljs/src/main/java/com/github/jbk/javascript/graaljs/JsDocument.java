@@ -74,4 +74,20 @@ public final class JsDocument {
         List<Element> found = document().querySelectorAll(selector);
         return new JsNodeArray(engine, List.copyOf(found));
     }
+
+    @HostAccess.Export
+    public void addEventListener(String type, org.graalvm.polyglot.Value listener, boolean capture) {
+        engine.addJsListener(document(), type, listener, capture);
+    }
+
+    @HostAccess.Export
+    public void removeEventListener(String type, org.graalvm.polyglot.Value listener, boolean capture) {
+        engine.removeJsListener(document(), type, listener, capture);
+    }
+
+    @HostAccess.Export
+    public boolean dispatchEvent(JsEvent event) {
+        engine.checkRealmOpen();
+        return document().dispatchEvent(event.event());
+    }
 }

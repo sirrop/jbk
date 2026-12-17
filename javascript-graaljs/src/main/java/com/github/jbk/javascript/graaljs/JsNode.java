@@ -88,4 +88,20 @@ public class JsNode {
     public boolean hasChildNodes() {
         return node().hasChildNodes();
     }
+
+    @HostAccess.Export
+    public void addEventListener(String type, org.graalvm.polyglot.Value listener, boolean capture) {
+        engine.addJsListener(node(), type, listener, capture);
+    }
+
+    @HostAccess.Export
+    public void removeEventListener(String type, org.graalvm.polyglot.Value listener, boolean capture) {
+        engine.removeJsListener(node(), type, listener, capture);
+    }
+
+    @HostAccess.Export
+    public boolean dispatchEvent(JsEvent event) {
+        engine.checkRealmOpen();
+        return node().dispatchEvent(event.event());
+    }
 }

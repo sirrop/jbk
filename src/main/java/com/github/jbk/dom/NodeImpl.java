@@ -17,6 +17,115 @@ public abstract class NodeImpl implements Node {
     private final List<Node> children = new ArrayList<>();
     private DocumentImpl ownerDocument;
 
+    // ---- EventTarget（Phase 5） ----
+
+    private record ListenerEntry(EventListener listener, boolean capture, boolean once) {
+    }
+
+    private final java.util.Map<String, List<ListenerEntry>> listeners = new java.util.HashMap<>();
+
+    @Override
+    public void addEventListener(String type, EventListener listener) {
+        addEventListener(type, listener, false);
+    }
+
+    @Override
+    public void addEventListener(String type, EventListener listener, boolean capture) {
+        addListener(type, listener, capture, false);
+    }
+
+    @Override
+    public void addOnceEventListener(String type, EventListener listener, boolean capture) {
+        addListener(type, listener, capture, true);
+    }
+
+    private void addListener(String type, EventListener listener, boolean capture, boolean once) {
+        java.util.Objects.requireNonNull(type, "type");
+        java.util.Objects.requireNonNull(listener, "listener");
+        var entries = listeners.computeIfAbsent(type, t -> new java.util.ArrayList<>());
+        for (ListenerEntry entry : entries) {
+            if (entry.listener() == listener && entry.capture() == capture) {
+                return; // 同じ組の再登録は無視する
+            }
+        }
+        entries.add(new ListenerEntry(listener, capture, once));
+    }
+
+    @Override
+    public void removeEventListener(String type, EventListener listener) {
+        removeEventListener(type, listener, false);
+    }
+
+    @Override
+    public void removeEventListener(String type, EventListener listener, boolean capture) {
+        var entries = listeners.get(type);
+        if (entries != null) {
+            entries.removeIf(e -> e.listener() == listener && e.capture() == capture);
+        }
+    }
+
+    @Override
+    public boolean dispatchEvent(Event event) {
+        java.util.Objects.requireNonNull(event, "event");
+        if (event.isDispatching()) {
+            throw new IllegalStateException("Event is already being dispatched");
+        }
+        // 伝播経路: 対象から root（Document）まで
+        List<NodeImpl> path = new ArrayList<>();
+        for (NodeImpl node = this; node != null; node = node.parent) {
+            path.add(node);
+        }
+        event.beginDispatch(this);
+        RuntimeException firstFailure = null;
+        try {
+            // Capture: root → 対象の親
+            for (int i = path.size() - 1; i >= 1 && !event.isStopPropagation(); i--) {
+                firstFailure = path.get(i).invokeListeners(event, Event.CAPTURING_PHASE, true, firstFailure);
+            }
+            // Target: 対象の全リスナーを登録順に
+            if (!event.isStopPropagation()) {
+                firstFailure = invokeListeners(event, Event.AT_TARGET, null, firstFailure);
+            }
+            // Bubble: 対象の親 → root（bubbles の場合のみ）
+            if (event.getBubbles()) {
+                for (int i = 1; i < path.size() && !event.isStopPropagation(); i++) {
+                    firstFailure = path.get(i).invokeListeners(event, Event.BUBBLING_PHASE, false, firstFailure);
+                }
+            }
+        } finally {
+            event.endDispatch();
+        }
+        if (firstFailure != null) {
+            throw new EventDispatchException("Listener failed during dispatch of '" + event.getType() + "'", firstFailure);
+        }
+        return !event.isDefaultPrevented();
+    }
+
+    /**
+     * このノードのリスナーを呼ぶ。captureFilter が null の場合は全リスナー（Target フェーズ）。
+     * リスナーの例外は伝播を止めず、最初の失敗を保持して返す。
+     */
+    private RuntimeException invokeListeners(Event event, short phase, Boolean captureFilter,
+                                             RuntimeException firstFailure) {
+        var entries = listeners.get(event.getType());
+        if (entries == null || entries.isEmpty()) return firstFailure;
+        event.setCurrent(this, phase);
+        // 呼び出し中の登録変更に備えてスナップショットを取る
+        for (ListenerEntry entry : List.copyOf(entries)) {
+            if (event.isStopImmediatePropagation()) break;
+            if (captureFilter != null && entry.capture() != captureFilter) continue;
+            if (entry.once()) {
+                entries.remove(entry);
+            }
+            try {
+                entry.listener().handleEvent(event);
+            } catch (RuntimeException e) {
+                if (firstFailure == null) firstFailure = e;
+            }
+        }
+        return firstFailure;
+    }
+
     protected NodeImpl(DocumentImpl ownerDocument) {
         this.ownerDocument = ownerDocument;
     }

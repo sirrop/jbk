@@ -1,0 +1,183 @@
+package com.github.jbk.javascript.graaljs;
+
+import com.github.jbk.core.JbkPage;
+import com.github.jbk.core.PageState;
+import com.github.jbk.core.Runtime;
+import com.github.jbk.core.RuntimeConfiguration;
+import com.github.jbk.rendering.Canvas;
+import com.github.jbk.rendering.DisplayList;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Predicate;
+
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** Phase 5 統合テスト: タイマー、microtask の順序、DOM イベント、Realm の世代管理。 */
+class GraalPhase5Test {
+
+    private static final Canvas CANVAS = new Canvas() {
+        @Override public int getWidth() { return 800; }
+        @Override public int getHeight() { return 600; }
+        @Override public void invalidate() { }
+    };
+
+    private static final class Harness implements AutoCloseable {
+        final Runtime runtime;
+        final JbkPage page;
+        final List<String> console = new CopyOnWriteArrayList<>();
+        final AtomicReference<DisplayList> rendered = new AtomicReference<>();
+
+        Harness() {
+            runtime = new Runtime(RuntimeConfiguration.builder(CANVAS)
+                    .renderer((canvas, displayList) -> rendered.set(displayList))
+                    .javaScriptEngineFactory(new GraalJavaScriptEngineFactory(console::add))
+                    .build());
+            runtime.start();
+            page = runtime.createPage();
+        }
+
+        void load(String html) throws InterruptedException {
+            page.load(html);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (System.nanoTime() < deadline) {
+                if (page.getState() == PageState.READY) return;
+                Thread.sleep(10);
+            }
+            throw new AssertionError("page did not become READY");
+        }
+
+        boolean waitFor(Predicate<List<String>> condition, long seconds) throws InterruptedException {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds);
+            while (System.nanoTime() < deadline) {
+                if (condition.test(console)) return true;
+                Thread.sleep(10);
+            }
+            return condition.test(console);
+        }
+
+        List<String> renderedTexts() {
+            DisplayList dl = rendered.get();
+            if (dl == null) return List.of();
+            return dl.commands().stream()
+                    .filter(c -> c instanceof DisplayList.DrawCommand.DrawText)
+                    .map(c -> ((DisplayList.DrawCommand.DrawText) c).text())
+                    .toList();
+        }
+
+        @Override public void close() {
+            runtime.stop();
+        }
+    }
+
+    @Test
+    void timeoutMutatesDomAndRerenders() throws Exception {
+        try (Harness h = new Harness()) {
+            h.load("<p id=\"msg\">before</p>"
+                    + "<script>setTimeout(function () {"
+                    + "  document.getElementById('msg').textContent = 'after timer';"
+                    + "}, 50);</script>");
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            boolean seen = false;
+            while (System.nanoTime() < deadline) {
+                if (h.renderedTexts().stream().anyMatch(t -> t.contains("after timer"))) {
+                    seen = true;
+                    break;
+                }
+                Thread.sleep(10);
+            }
+            assertTrue(seen, "タイマーの DOM 変更が再描画されること: " + h.renderedTexts());
+        }
+    }
+
+    @Test
+    void microtaskRunsBeforeNextTimer() throws Exception {
+        try (Harness h = new Harness()) {
+            h.load("<script>"
+                    + "setTimeout(function () {"
+                    + "  console.log('timer1');"
+                    + "  Promise.resolve().then(function () { console.log('micro'); });"
+                    + "  setTimeout(function () { console.log('timer2'); }, 0);"
+                    + "}, 0);"
+                    + "</script>");
+            assertTrue(h.waitFor(c -> c.stream().anyMatch(m -> m.contains("timer2")), 10),
+                    "console: " + h.console);
+            List<String> order = h.console.stream()
+                    .map(m -> m.replace("log: ", "").trim())
+                    .filter(m -> m.equals("timer1") || m.equals("micro") || m.equals("timer2"))
+                    .toList();
+            assertTrue(order.equals(List.of("timer1", "micro", "timer2")),
+                    "microtask が次のマクロタスクより前に消化されること: " + order);
+        }
+    }
+
+    @Test
+    void clearTimeoutAndInterval() throws Exception {
+        try (Harness h = new Harness()) {
+            h.load("<script>"
+                    + "var id = setTimeout(function () { console.log('should-not-fire'); }, 30);"
+                    + "clearTimeout(id);"
+                    + "var count = 0;"
+                    + "var iv = setInterval(function () {"
+                    + "  count++;"
+                    + "  console.log('tick' + count);"
+                    + "  if (count >= 2) { clearInterval(iv); console.log('interval-done'); }"
+                    + "}, 30);"
+                    + "</script>");
+            assertTrue(h.waitFor(c -> c.stream().anyMatch(m -> m.contains("interval-done")), 10),
+                    "console: " + h.console);
+            Thread.sleep(200);
+            assertTrue(h.console.stream().noneMatch(m -> m.contains("should-not-fire")),
+                    "clearTimeout したタイマーは発火しない: " + h.console);
+            assertTrue(h.console.stream().filter(m -> m.contains("tick")).count() == 2,
+                    "interval は 2 回で止まる: " + h.console);
+        }
+    }
+
+    @Test
+    void domEventsWithBubblingAndRemoval() throws Exception {
+        try (Harness h = new Harness()) {
+            h.load("<body><p id=\"msg\">init</p>"
+                    + "<script>"
+                    + "var p = document.getElementById('msg');"
+                    + "var handler = function (e) {"
+                    + "  console.log('clicked target=' + e.target.id);"
+                    + "  p.textContent = 'clicked';"
+                    + "};"
+                    + "p.addEventListener('click', handler);"
+                    + "document.addEventListener('click', function (e) {"
+                    + "  console.log('doc saw ' + e.type + ' from ' + e.target.id);"
+                    + "});"
+                    + "p.dispatchEvent(new Event('click', { bubbles: true }));"
+                    + "console.log('text=' + p.textContent);"
+                    + "p.removeEventListener('click', handler);"
+                    + "p.textContent = 'reset';"
+                    + "p.dispatchEvent(new Event('click', { bubbles: true }));"
+                    + "console.log('text2=' + p.textContent);"
+                    + "</script>");
+            assertTrue(h.waitFor(c -> c.stream().anyMatch(m -> m.contains("text2=")), 10),
+                    "console: " + h.console);
+            assertTrue(h.console.stream().anyMatch(m -> m.contains("clicked target=msg")),
+                    "console: " + h.console);
+            assertTrue(h.console.stream().anyMatch(m -> m.contains("doc saw click from msg")),
+                    "バブリングで document まで届くこと: " + h.console);
+            assertTrue(h.console.stream().anyMatch(m -> m.contains("text=clicked")));
+            assertTrue(h.console.stream().anyMatch(m -> m.contains("text2=reset")),
+                    "removeEventListener 後は呼ばれないこと: " + h.console);
+        }
+    }
+
+    @Test
+    void timersDoNotSurviveReload() throws Exception {
+        try (Harness h = new Harness()) {
+            h.load("<script>setTimeout(function () { console.log('stale-timer'); }, 300);</script>");
+            h.load("<p>second page</p>");
+            Thread.sleep(700);
+            assertTrue(h.console.stream().noneMatch(m -> m.contains("stale-timer")),
+                    "前の Realm のタイマーは破棄されること: " + h.console);
+        }
+    }
+}
