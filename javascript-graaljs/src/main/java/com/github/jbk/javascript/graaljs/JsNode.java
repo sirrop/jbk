@@ -29,6 +29,12 @@ public class JsNode {
         return node;
     }
 
+    /** JS 側ファサードの同一性管理に使う、ノードごとの安定した ID。 */
+    @HostAccess.Export
+    public long getBindingId() {
+        return engine.bindingId(node());
+    }
+
     @HostAccess.Export
     public int getNodeType() {
         return node().getNodeType();

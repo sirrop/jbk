@@ -103,6 +103,19 @@ Gradle Wrapper はこのサンドボックスで Gradle デーモンが起動で
 
 テスト総数は 116 件、全合格。
 
+## 第6回コードレビュー対応（2026-12-17、評価 A−）
+
+Issue 候補 4 件を GitHub Issues #5〜#8 として登録し、#5〜#7 に対応した。
+
+| Issue | 内容 | 対応 |
+|---|---|---|
+| #5 (P2) | DOM Wrapper Cache のメモリリーク | Java 側は値を WeakReference 化。同一性はノードごとの binding ID（値は Node を参照しない WeakHashMap）で管理し、JS 側は WeakRef + FinalizationRegistry で到達不能なファサードを保持しない構造に変更 |
+| #6 (P2) | GraalJS 初期化失敗時の Context 解放漏れ | 初期化処理を try-catch で囲み、失敗時は Context を close してエンジンを閉状態にする |
+| #7 (P2) | README / WPT.md の記述更新 | manifest を基準に、JavaScript・CSS Syntax・Cascade/Layout の現状記述を実態へ統一 |
+| #8 (P2) | Gradle Wrapper / CI 整備 | **未完了（連携権限）**: ワークフローファイルの作成を push-files と Contents API の両方で試行したが、いずれも 403（workflows 権限不足）。Wrapper jar もバイナリのため追加できない。Issue は Open のまま残し、通常環境での作業とする |
+
+テスト総数は本体 133 件 + アダプタ 9 件、全合格。
+
 ## 第5回コードレビュー対応（2026-12-17、評価 A−）
 
 レビューの Issue 候補 4 件は GitHub Issues #1〜#4 として登録し、すべて対応した。

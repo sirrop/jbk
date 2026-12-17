@@ -34,7 +34,13 @@ public final class GraalJavaScriptEngine implements JavaScriptEngine {
 
     private final Consumer<String> consoleListener;
     private final Object lock = new Object();
-    private final WeakHashMap<Node, JsNode> wrapperCache = new WeakHashMap<>();
+    // 値がキーを強参照すると WeakHashMap のキーが回収されないため、
+    // ラッパーは WeakReference で保持する（Issue #5）
+    private final WeakHashMap<Node, java.lang.ref.WeakReference<JsNode>> wrapperCache = new WeakHashMap<>();
+    // ノードごとの安定した ID。値は Node を参照しないため WeakHashMap が機能する。
+    // JS 側ファサードの同一性はこの ID で管理する。
+    private final WeakHashMap<Node, Long> bindingIds = new WeakHashMap<>();
+    private long nextBindingId;
 
     private Context context;
     private PageContext pageContext;
@@ -53,9 +59,16 @@ public final class GraalJavaScriptEngine implements JavaScriptEngine {
     private static final String BOOTSTRAP_JS = """
             (function () {
               const hostDoc = globalThis.__jbk_document__;
-              // ホストオブジェクトは WeakMap のキーにできないため通常の Map を使う
-              // （キャッシュの寿命は Realm = Page の寿命に一致する）
+              // ファサードの同一性はホスト側の binding ID で管理し、
+              // 到達不能になったファサードは WeakRef + FinalizationRegistry で
+              // 保持し続けない（Issue #5）。未対応環境では強参照にフォールバックする。
               const cache = new Map();
+              const registry = typeof FinalizationRegistry !== 'undefined'
+                ? new FinalizationRegistry(function (id) { cache.delete(id); })
+                : { register: function () {}, unregister: function () {} };
+              function weakHold(w) {
+                return typeof WeakRef !== 'undefined' ? new WeakRef(w) : { deref: function () { return w; } };
+              }
               function wrapAll(list) {
                 const out = [];
                 for (let i = 0; i < list.length; i++) out.push(wrapNode(list[i]));
@@ -63,8 +76,14 @@ public final class GraalJavaScriptEngine implements JavaScriptEngine {
               }
               function wrapNode(h) {
                 if (h === null || h === undefined) return null;
-                let w = cache.get(h);
-                if (w) return w;
+                const id = h.getBindingId();
+                const ref = cache.get(id);
+                if (ref) {
+                  const existing = ref.deref();
+                  if (existing) return existing;
+                  cache.delete(id);
+                }
+                let w;
                 w = {
                   get nodeType() { return h.getNodeType(); },
                   get nodeName() { return h.getNodeName(); },
@@ -90,7 +109,8 @@ public final class GraalJavaScriptEngine implements JavaScriptEngine {
                   w.querySelector = function (s) { return wrapNode(h.querySelector(s)); };
                   w.querySelectorAll = function (s) { return wrapAll(h.querySelectorAll(s)); };
                 }
-                cache.set(h, w);
+                cache.set(id, weakHold(w));
+                registry.register(w, id);
                 return w;
               }
               globalThis.document = {
@@ -120,17 +140,30 @@ public final class GraalJavaScriptEngine implements JavaScriptEngine {
                     .allowNativeAccess(false)
                     .option("engine.WarnInterpreterOnly", "false")
                     .build();
-            this.jsDocument = new JsDocument(this, context);
-            Value bindings = this.context.getBindings("js");
-            bindings.putMember("__jbk_document__", jsDocument);
-            bindings.putMember("console", new JsConsole(this, consoleListener));
-            // window はグローバル自身を指す（Web の慣例に合わせる最小限の形）
-            this.context.eval("js", "globalThis.window = globalThis;");
-            // HostAccess はメソッド名でしかメンバーを公開しないため、
-            // プロパティ形式（document.body、el.textContent 等）の DOM API は
-            // ブートストラップ JS でファサードとして定義する
-            this.context.eval("js", BOOTSTRAP_JS);
-            bindings.removeMember("__jbk_document__");
+            try {
+                this.jsDocument = new JsDocument(this, context);
+                Value bindings = this.context.getBindings("js");
+                bindings.putMember("__jbk_document__", jsDocument);
+                bindings.putMember("console", new JsConsole(this, consoleListener));
+                // window はグローバル自身を指す（Web の慣例に合わせる最小限の形）
+                this.context.eval("js", "globalThis.window = globalThis;");
+                // HostAccess はメソッド名でしかメンバーを公開しないため、
+                // プロパティ形式（document.body、el.textContent 等）の DOM API は
+                // ブートストラップ JS でファサードとして定義する
+                this.context.eval("js", BOOTSTRAP_JS);
+                bindings.removeMember("__jbk_document__");
+            } catch (RuntimeException e) {
+                // 初期化途中の失敗で Context を残さない（Issue #6）。
+                // Page 側にも登録されないため、ここで解放しないと回収されない。
+                try {
+                    this.context.close(true);
+                } catch (RuntimeException ignored) {
+                    // 解放時の失敗は元の例外に隠す
+                }
+                this.context = null;
+                closed = true;
+                throw e;
+            }
         }
     }
 
@@ -171,18 +204,35 @@ public final class GraalJavaScriptEngine implements JavaScriptEngine {
         }
     }
 
-    /** Node に対応するラッパーを返す。同一 Node には同一ラッパーを返す。 */
+    /** Node に対応する安定した binding ID を返す（同一 Node には常に同じ ID）。 */
+    long bindingId(Node node) {
+        synchronized (lock) {
+            Long id = bindingIds.get(node);
+            if (id == null) {
+                id = ++nextBindingId;
+                bindingIds.put(node, id);
+            }
+            return id;
+        }
+    }
+
+    /**
+     * Node に対応するラッパーを返す。生存している間は同一 Node に同一ラッパーを返す。
+     * ラッパーが GC された後は新しいラッパーが作られうるが、JS 側の同一性は
+     * binding ID で保たれるため問題にならない。
+     */
     JsNode wrap(Node node) {
         if (node instanceof Document) {
             throw new IllegalArgumentException("Document is wrapped by JsDocument, not JsNode");
         }
         synchronized (lock) {
-            JsNode cached = wrapperCache.get(node);
+            var ref = wrapperCache.get(node);
+            JsNode cached = ref == null ? null : ref.get();
             if (cached != null) return cached;
             JsNode wrapper = node instanceof Element element
                     ? new JsElement(this, element)
                     : new JsNode(this, node);
-            wrapperCache.put(node, wrapper);
+            wrapperCache.put(node, new java.lang.ref.WeakReference<>(wrapper));
             return wrapper;
         }
     }

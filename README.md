@@ -95,11 +95,11 @@ com.github.jbk
 ├── dom         Node, Document, Element, Attr, Text, Comment, NodeList（API 確定・実装は Phase 2）
 ├── html        HTML Engine（Phase 2）
 ├── css         CSS Engine（Phase 3）
-├── javascript  JavaScriptEngine, JavaScriptEngineFactory（抽象化のみ）
+├── javascript  JavaScriptEngine, JavaScriptEngineFactory（SPI。本体は抽象化のみ、アダプタは別モジュール）
 ├── event       Event, EventQueue, EventHandler, Events
 ├── rendering   Canvas, Renderer, DisplayList
 ├── scheduler   Scheduler, RuntimeScheduler
-├── webapi      Web APIs（Phase 4 以降）
+├── webapi      Web APIs（Phase 5 以降）
 ├── host        Host Integration 補助
 └── utils       汎用ユーティリティ
 ```
@@ -130,9 +130,10 @@ Gradle Wrapper は同梱していないため、初回は手元の Gradle で
 
 仕様書 14 章のフェーズ順に進めます。
 
-1. **Phase 3**: CSS Parser / Selector 拡張 / Cascade / Computed Style、
+1. **Phase 3**: ✅ 完了（部分対応）CSS Parser / Cascade / Computed Style、
    Block Layout、Paint、Host Renderer による描画。
-2. **Phase 4**: GraalJS Adapter、Realm、DOM Binding、Console、Event Binding。
-   `document.createElement("div")` 等のサンプルが動くこと。
+2. **Phase 4**: ✅ 完了（部分対応）GraalJS Adapter（別モジュール
+   `javascript-graaljs`）、Realm、DOM Binding、Console。
+   `document.createElement("div")` 等のサンプルが動作する。
 3. **Phase 5 / 6**: EventTarget・Fetch・Promise 等の Web API 拡張と、
    Flexbox / Grid・WPT 導入による標準準拠の拡大。

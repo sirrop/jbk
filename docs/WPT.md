@@ -35,10 +35,10 @@ WPT は BSD 3-Clause License で配布されている。テストファイルを
 |---|---|---|
 | html/tokenizer, html/parser | `html/syntax/parsing/`、html5lib-tests（tokenizer / tree-construction） | 部分対応。代表ケースを単体テスト化済み |
 | dom | `dom/nodes/`、`dom/traversal/`、`dom/collections/` | 部分対応（基本操作と querySelector） |
-| css/parser | `css/css-syntax/` | 未着手（Phase 3） |
+| css/parser | `css/css-syntax/` | 部分対応（Tokenizer / Parser 分離、エスケープ境界まで。詳細は manifest） |
 | css/selector | `css/selectors/` | 基本セレクタのみ部分対応 |
-| css/cascade, layout | `css/css-cascade/`、`css/css-flexbox/`、`css/css-grid/` 等 | 未着手（Phase 3 / 6） |
-| javascript / webapi | `html/webappapis/`（timers 等）、Test262 | 未着手（Phase 4 / 5） |
+| css/cascade, layout | `css/css-cascade/`、`css/css-flexbox/`、`css/css-grid/` 等 | 部分対応（Cascade と Block Layout の MVP。Flexbox / Grid は Phase 6） |
+| javascript / webapi | `html/webappapis/`（timers 等）、Test262 | JavaScript は Phase 4 で部分対応（GraalJS アダプタ、DOM Binding、Console）。timers 等の Web API は未着手（Phase 5） |
 | event | `dom/events/`、`uievents/` | 未着手（Phase 5） |
 | 全体 | `infrastructure/` | — |
 

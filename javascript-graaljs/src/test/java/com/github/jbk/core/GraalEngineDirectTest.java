@@ -72,6 +72,30 @@ class GraalEngineDirectTest {
     }
 
     @Test
+    void bindingIdIsStablePerNode() {
+        JavaScriptEngine engine = newEngine(
+                contextWith("<body><p id=\"a\">x</p><p id=\"b\">y</p></body>"),
+                new CopyOnWriteArrayList<>());
+        try {
+            // 同一ノードは常に同じ ID、別ノードは別の ID（ファサード同一性の基盤）
+            assertEquals(Boolean.TRUE, engine.evaluate(
+                    "document.getElementById('a').__host.getBindingId()"
+                            + " === document.getElementById('a').__host.getBindingId()"));
+            assertEquals(Boolean.TRUE, engine.evaluate(
+                    "document.getElementById('a').__host.getBindingId()"
+                            + " !== document.getElementById('b').__host.getBindingId()"));
+            // 大量に生成・破棄しても ID の衝突なく動作すること（キャッシュ肥大化の煙テスト）
+            engine.execute("for (let i = 0; i < 200; i++) {"
+                    + "  var d = document.createElement('div');"
+                    + "  document.body.appendChild(d);"
+                    + "  document.body.removeChild(d);"
+                    + "}");
+        } finally {
+            engine.close();
+        }
+    }
+
+    @Test
     void consoleIsForwardedToListener() {
         List<String> console = new CopyOnWriteArrayList<>();
         JavaScriptEngine engine = newEngine(contextWith("<p>x</p>"), console);
