@@ -111,7 +111,8 @@ areas:
     notes:
       - "Event / EventTarget と capture・target・bubble 伝播を実装"
       - "JS バインディング（addEventListener / dispatchEvent / Event コンストラクタ）"
-      - "未対応: CustomEvent 等のサブクラス、Host 入力からの dispatch（Step 5）"
+      - "Host 入力（Mouse / Keyboard / Resize）からアクティブ Page への dispatch と LayoutBox ヒットテスト（Step 5）"
+      - "未対応: CustomEvent 等のサブクラス、フォーカス管理、既定動作、Pointer Events"
 
   - wpt: html/webappapis (timers, microtask)
     jbk_module: javascript, scheduler, javascript-graaljs

@@ -171,6 +171,25 @@ class GraalPhase5Test {
     }
 
     @Test
+    void hostClickFiresJsListenerWithCoordinates() throws Exception {
+        try (Harness h = new Harness()) {
+            h.load("<div id=\"box\" style=\"width:100px;height:100px\"></div>"
+                    + "<script>"
+                    + "document.getElementById('box').addEventListener('click', function (e) {"
+                    + "  console.log('host-click ' + e.type + ' ' + e.clientX + ',' + e.clientY"
+                    + "    + ' target=' + e.target.id);"
+                    + "});"
+                    + "</script>");
+            h.runtime.eventQueue().offer(
+                    com.github.jbk.event.Events.MouseEvent.click(40, 30, 0));
+            assertTrue(h.waitFor(c -> c.stream().anyMatch(m -> m.contains("host-click")), 10),
+                    "console: " + h.console);
+            assertTrue(h.console.stream().anyMatch(m -> m.contains("host-click click 40,30 target=box")),
+                    "console: " + h.console);
+        }
+    }
+
+    @Test
     void timersDoNotSurviveReload() throws Exception {
         try (Harness h = new Harness()) {
             h.load("<script>setTimeout(function () { console.log('stale-timer'); }, 300);</script>");

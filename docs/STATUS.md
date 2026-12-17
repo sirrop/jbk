@@ -11,7 +11,7 @@
 | Phase 2 HTML / DOM MVP | 完了（部分対応） | 受け入れ条件サンプルをテスト化。対応範囲は conformance/wpt-manifest.yaml |
 | Phase 3 CSS / Rendering MVP | 完了（部分対応） | Parser / Cascade / Computed Style / Block Layout / Paint を実装し、Runtime の描画パイプラインへ接続。受け入れ条件（文字・背景・ブロック描画）を統合テストで担保 |
 | Phase 4 JavaScript MVP | 完了（部分対応） | GraalJS アダプタ（別モジュール javascript-graaljs）、Realm、DOM Binding、Console、ロード時スクリプト実行。イベント連携・タイマー等は Phase 5 |
-| Phase 5 Web API / 拡張 | 進行中（Step 1–4 完了） | JsHostBridge、DOM EventTarget、タイマー、JS リスナー連携を実装。Step 5（Host 入力 → DOM dispatch、ヒットテスト）と Fetch 等が未着手 |
+| Phase 5 Web API / 拡張 | 進行中（Step 1–5 完了） | JsHostBridge、DOM EventTarget、タイマー、JS リスナー連携、Host 入力 → DOM dispatch を実装。Fetch、requestAnimationFrame、Window API、フォーム API が未着手 |
 | Phase 6 標準準拠の拡大 | 未着手 | Flexbox / Grid / WPT 導入 |
 
 ## 既存のクラス・インターフェース（主要なもの）
@@ -142,10 +142,27 @@ Phase 5 の進め方として、イベントループ統合の設計書
 | 2 | dom.Event / EventTarget / EventListener と伝播アルゴリズム（capture → target → bubble、stopPropagation / stopImmediatePropagation、once、preventDefault）。リスナー例外は伝播を続け、完了後に EventDispatchException で報告 | 完了 |
 | 3 | アダプタの setTimeout / setInterval / clearTimeout / clearInterval。microtask（Promise）が次のマクロタスクより前に消化されることを統合テストで確認 | 完了 |
 | 4 | アダプタの addEventListener / removeEventListener / dispatchEvent と Event コンストラクタ。Realm の close 時にタイマーとリスナーをすべて解除。古い Realm のタイマーが発火しないことを統合テストで確認 | 完了 |
-| 5 | Host 入力 → DOM dispatch（LayoutBox ヒットテスト） | 未着手（次ステップ） |
+| 5 | Host 入力 → DOM dispatch（LayoutBox ヒットテスト） | 完了（第8回レビュー対応の後） |
 
 テスト: 本体 140 件 + アダプタ 16 件、全合格
 （検証は javac + JUnit Platform Console。Gradle 実行は従来どおり未確認）。
+
+### Step 5 の内容（設計案承認済みの方針で実装）
+
+- Runtime は Mouse / Keyboard / Resize を Host ハンドラへ配送する前に、
+  アクティブ Page（最後に生成された未破棄の Page）へも配送する。Host ハンドラは併存。
+- Page は直近の LayoutBox を保持し（ロード開始・dispose でクリア）、
+  最深ボックス・描画逆順・visibility: hidden 除外でヒットテストする。
+  TEXT_LINE の所有要素、範囲外は body → Document の順に対象を決める。
+- 変換: mouse-down/up/click/move → mousedown/mouseup/click/mousemove
+  （dom.MouseEvent に clientX / clientY / button）、key-down/up/press →
+  keydown/keyup/keypress（対象は body、フォーカス管理は未実装）、
+  resize は Page サイズ更新＋再描画。dispatch 後は再描画する。
+- 未実装として明示: 複数 Page のフォーカス切替、キーボードフォーカスと
+  key の値の公開、既定動作（リンク遷移・フォーム送信）、dblclick /
+  contextmenu / Pointer Events。
+- テスト: 本体 147 件 + アダプタ 17 件、全合格（座標ヒット、重なり順、
+  範囲外 → body、キーボード → body、JS リスナーへの clientX 伝達）。
 
 ## 第6回コードレビュー対応（2026-12-17、評価 A−）
 

@@ -63,6 +63,7 @@ final class Page {
     // ---- ロード処理（Runtime スレッド上で実行される） ----
 
     private void doLoadHtml(String html) {
+        lastLayoutRoot = null; // 新しいロードでは旧レイアウトへ配送しない
         if (!markLoading()) return;
         loadGeneration.incrementAndGet();
         cancelPendingFetch();
@@ -109,6 +110,7 @@ final class Page {
 
     /** I/O スレッドからの取得結果を Runtime スレッドで反映する。 */
     private void applyFetchedHtml(URI uri, String html, long generation) {
+        lastLayoutRoot = null;
         if (!isCurrentLoad(generation)) return; // 古いロード・破棄済みは破棄する
         try {
             resetJavaScriptEngine();
@@ -338,6 +340,9 @@ final class Page {
         return StandardCharsets.UTF_8;
     }
 
+    /** 直近のレイアウト結果（Step 5 のヒットテスト用）。ロード開始と dispose でクリアする。 */
+    private com.github.jbk.css.layout.LayoutBox lastLayoutRoot;
+
     private void requestRender() {
         // Phase 3: Style → Layout → Paint のパイプラインを実行し、
         // DisplayList を Host の Renderer へ渡す。
@@ -350,6 +355,7 @@ final class Page {
                 var layout = com.github.jbk.css.layout.BlockLayout.layout(
                         document, styles, width, height,
                         runtime.configuration().getTextMeasurer());
+                lastLayoutRoot = layout;
                 displayList = com.github.jbk.rendering.Painter.paint(layout);
             }
         } catch (RuntimeException e) {
@@ -361,8 +367,88 @@ final class Page {
         runtime.configuration().getCanvas().invalidate();
     }
 
+    /**
+     * Host 入力イベントを DOM イベントへ変換して dispatch する（Phase 5 Step 5）。
+     * Runtime スレッドから呼ばれる。変換表は docs/PHASE5-DESIGN.md と
+     * Step 5 設計案に従う。フォーカス管理・既定動作は未実装。
+     */
+    void handleHostEvent(com.github.jbk.event.Event event) {
+        if (state.get() == PageState.DISPOSED) return;
+        if (event instanceof com.github.jbk.event.Events.MouseEvent mouse) {
+            String domType = switch (mouse.type()) {
+                case "mouse-down" -> "mousedown";
+                case "mouse-up" -> "mouseup";
+                case "mouse-click" -> "click";
+                case "mouse-move" -> "mousemove";
+                default -> null;
+            };
+            if (domType == null) return;
+            com.github.jbk.dom.EventTarget target = hitTarget(mouse.x(), mouse.y());
+            if (target == null) return;
+            target.dispatchEvent(new com.github.jbk.dom.MouseEvent(
+                    domType, true, true, mouse.x(), mouse.y(), mouse.button()));
+            requestRender();
+        } else if (event instanceof com.github.jbk.event.Events.KeyboardEvent keyboard) {
+            String domType = switch (keyboard.type()) {
+                case "key-down" -> "keydown";
+                case "key-up" -> "keyup";
+                case "key-press" -> "keypress";
+                default -> null;
+            };
+            if (domType == null) return;
+            // フォーカスモデル未実装のため対象は body（なければ Document）
+            com.github.jbk.dom.EventTarget target = keyboardTarget();
+            if (target == null) return;
+            target.dispatchEvent(new com.github.jbk.dom.Event(domType, true, true));
+            requestRender();
+        } else if (event instanceof com.github.jbk.event.Events.ResizeEvent resize) {
+            context.setSize(resize.width(), resize.height());
+            requestRender();
+        }
+    }
+
+    private com.github.jbk.dom.EventTarget keyboardTarget() {
+        var document = context.getDocument();
+        if (document == null) return null;
+        var body = document.querySelector("body");
+        return body != null ? body : document;
+    }
+
+    /** 座標からイベント対象を決める。外れた場合は body、それもなければ Document。 */
+    private com.github.jbk.dom.EventTarget hitTarget(int x, int y) {
+        var document = context.getDocument();
+        if (document == null) return null;
+        var hit = hitTest(lastLayoutRoot, x, y);
+        if (hit != null && hit.getElement() != null) {
+            return hit.getElement();
+        }
+        var body = document.querySelector("body");
+        return body != null ? body : document;
+    }
+
+    /**
+     * 最も深いボックスを対象とするヒットテスト。子は描画順の逆に走査し、
+     * visibility: hidden のサブツリーは除外する。
+     */
+    private com.github.jbk.css.layout.LayoutBox hitTest(
+            com.github.jbk.css.layout.LayoutBox box, double x, double y) {
+        if (box == null) return null;
+        if (box.getStyle() != null && "hidden".equals(box.getStyle().get("visibility"))) {
+            return null;
+        }
+        var children = box.getChildren();
+        for (int i = children.size() - 1; i >= 0; i--) {
+            var hit = hitTest(children.get(i), x, y);
+            if (hit != null) return hit;
+        }
+        boolean inside = x >= box.getX() && x < box.getX() + box.getWidth()
+                && y >= box.getY() && y < box.getY() + box.getHeight();
+        return inside ? box : null;
+    }
+
     private void doDispose() {
         if (!state.compareAndSet(state.get(), PageState.DISPOSED)) return;
+        lastLayoutRoot = null;
         loadGeneration.incrementAndGet();
         cancelPendingFetch();
         context.getJavaScriptEngine().ifPresent(engine -> {

@@ -197,6 +197,9 @@ public final class GraalJavaScriptEngine implements JavaScriptEngine {
                   get cancelable() { return he.getCancelable(); },
                   get defaultPrevented() { return he.getDefaultPrevented(); },
                   get eventPhase() { return he.getEventPhase(); },
+                  get clientX() { return he.getClientX(); },
+                  get clientY() { return he.getClientY(); },
+                  get button() { return he.getButton(); },
                   preventDefault() { he.preventDefault(); },
                   stopPropagation() { he.stopPropagation(); },
                   stopImmediatePropagation() { he.stopImmediatePropagation(); },
@@ -296,6 +299,9 @@ public final class GraalJavaScriptEngine implements JavaScriptEngine {
                 get cancelable() { return this.__hostEvent.getCancelable(); }
                 get defaultPrevented() { return this.__hostEvent.getDefaultPrevented(); }
                 get eventPhase() { return this.__hostEvent.getEventPhase(); }
+                get clientX() { return this.__hostEvent.getClientX(); }
+                get clientY() { return this.__hostEvent.getClientY(); }
+                get button() { return this.__hostEvent.getButton(); }
                 preventDefault() { this.__hostEvent.preventDefault(); }
                 stopPropagation() { this.__hostEvent.stopPropagation(); }
                 stopImmediatePropagation() { this.__hostEvent.stopImmediatePropagation(); }

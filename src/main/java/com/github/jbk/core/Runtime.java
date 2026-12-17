@@ -50,6 +50,8 @@ public final class Runtime {
     private final RuntimeScheduler scheduler = new RuntimeScheduler();
     private final BlockingQueue<Runnable> taskQueue = new LinkedBlockingQueue<>();
     private final Set<Page> pages = ConcurrentHashMap.newKeySet();
+    /** 入力イベントの配送先（最後に生成された未破棄の Page）。複数 Page のフォーカス管理は未実装。 */
+    private volatile Page activePage;
 
     /** ネットワーク等のブロッキング I/O 専用（Runtime スレッドを占有しない）。 */
     private final java.util.concurrent.ExecutorService ioExecutor;
@@ -196,6 +198,7 @@ public final class Runtime {
             Canvas canvas = configuration.getCanvas();
             Page page = new Page(this, new PageContext(canvas.getWidth(), canvas.getHeight()));
             pages.add(page);
+            activePage = page; // Step 5: 最後に生成された Page が入力の配送先
             return page.facade();
         }
     }
@@ -233,6 +236,9 @@ public final class Runtime {
 
     void unregisterPage(Page page) {
         pages.remove(page);
+        if (activePage == page) {
+            activePage = null;
+        }
     }
 
     /** 回復可能なエラーを Host のエラーハンドラへ通知する。 */
@@ -345,6 +351,20 @@ public final class Runtime {
     private void dispatch(Event event) {
         if (event instanceof WakeupEvent) {
             return; // 内部の起床イベントは Host へ配送しない
+        }
+        // Phase 5 Step 5: Mouse / Keyboard / Resize はアクティブ Page へも
+        // 配送する（Page → Host の順）。Host ハンドラは従来どおり併存する
+        if (event instanceof com.github.jbk.event.Events.MouseEvent
+                || event instanceof com.github.jbk.event.Events.KeyboardEvent
+                || event instanceof com.github.jbk.event.Events.ResizeEvent) {
+            Page target = activePage;
+            if (target != null) {
+                try {
+                    target.handleHostEvent(event);
+                } catch (Throwable e) {
+                    reportError(e);
+                }
+            }
         }
         try {
             configuration.getEventHandler().handle(event);

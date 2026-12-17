@@ -57,6 +57,21 @@ public final class JsEvent {
     }
 
     @HostAccess.Export
+    public Object getClientX() {
+        return event instanceof com.github.jbk.dom.MouseEvent mouse ? mouse.getClientX() : null;
+    }
+
+    @HostAccess.Export
+    public Object getClientY() {
+        return event instanceof com.github.jbk.dom.MouseEvent mouse ? mouse.getClientY() : null;
+    }
+
+    @HostAccess.Export
+    public Object getButton() {
+        return event instanceof com.github.jbk.dom.MouseEvent mouse ? mouse.getButton() : null;
+    }
+
+    @HostAccess.Export
     public void preventDefault() {
         event.preventDefault();
     }
