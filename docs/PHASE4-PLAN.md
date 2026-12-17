@@ -7,18 +7,42 @@
 - JavaScript の変更が再描画される
 - `document.createElement("div")` 等のサンプルが動作する
 
-## 1. 依存ライブラリ（仕様書ルール 16 の確認）
+## 1. 構成と依存ライブラリ（仕様書ルール 16 の確認）
 
-- 候補: GraalVM Polyglot + JavaScript
-  - `org.graalvm.polyglot:polyglot` / `org.graalvm.polyglot:js`
-  - バージョンは 24.1.2 を起点に検討（Maven Central で公開を確認済み、2026-12-17）
-- ライセンス: GraalVM Community Edition は GPL-2.0 with Classpath Exception、
-  Polyglot API は UPL 1.0 とされる。**依存追加前に一次情報（各成果物の
-  LICENSE ファイル）で最終確認する**。確認が取れるまで build.gradle へは追加しない。
-- モジュール: module-info に `requires org.graalvm.polyglot;` を追加する。
-  Truffle のモジュール解決（言語モジュールの検出方法）は実装初日に検証する。
+### 構成（2026-12-17 の判断メモで決定した推奨構成）
+
+- 本体（core / dom / html / css / rendering）は **Java 17 のまま、依存ゼロを維持**する。
+- GraalJS アダプタは **別 Gradle サブプロジェクト**（例: `jbk-javascript-graaljs`、
+  Java 21）として分離し、`JavaScriptEngineFactory` の実装を提供する。
+- 理由: 現行の GraalJS / Polyglot は JDK 21 以降が前提であり、
+  本体へ直接入れると JBK 全体の最低 Java バージョンが 21 に上がってしまう。
+  module-info の `requires org.graalvm.polyglot;` はアダプタ側にだけ追加する。
+
+### 依存
+
+- `org.graalvm.polyglot:polyglot` + `org.graalvm.polyglot:js-community`
+  （同一バージョンで揃える。Maven Central で公開を確認済み、2026-12-17）
+- `js`（無印）は Oracle GraalVM の GFTC ライセンスであり、
+  Apache-2.0 の JBK では Community 系の `js-community` を採用する。
+- **依存追加前に一次情報（各成果物の LICENSE ファイル）で最終確認する**。
+  確認が取れるまで build.gradle へは追加しない。
+- Truffle のモジュール解決（言語モジュールの検出方法）は実装初日に検証する。
 - このサンドボックスでは Gradle デーモンが起動できないため、
   依存解決の実走確認は CI または通常環境で行う（残課題として明示）。
+
+### Realm と DOM のライフサイクル分離（第3回レビューの提案を採用）
+
+JavaScript の Realm（GraalVM Context）と DOM のライフサイクルは分離して管理し、
+以下を設計条件として定義する:
+
+- Page を dispose したら、対応する GraalVM Context は確実に close される。
+- 破棄済み DOM への Proxy 経由のアクセスは、例外として明示的に失敗する
+  （黙って成功しない）。
+- 非同期タスク（タイマー等）が破棄済み Realm を操作しない
+  （ロード世代管理と同じ世代チェックを Realm にも適用する）。
+- Runtime 停止時に Realm が残存しない（cleanupResources の対象に含める）。
+- Promise / microtask と Runtime イベントループの接続方法は、
+  Phase 5 の設計時に本書へ追記する。
 
 ## 2. 実装ステップ
 

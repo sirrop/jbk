@@ -30,7 +30,7 @@ public record DisplayList(List<DrawCommand> commands) {
          * フォント指定はレイアウト時の計測と一致させるため FontDescriptor を含む。
          */
         record DrawText(String text, double x, double y, double fontSize, String color,
-                        String fontFamily, String fontWeight)
+                        String fontFamily, String fontWeight, String fontStyle)
                 implements DrawCommand {
         }
 

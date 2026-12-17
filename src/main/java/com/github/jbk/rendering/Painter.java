@@ -43,7 +43,7 @@ public final class Painter {
                 // y は行ボックスの上端。ベースラインはフォントサイズ分下げる近似
                 out.add(new DisplayList.DrawCommand.DrawText(
                         run.text(), run.x(), box.getY() + fontSize, fontSize, color,
-                        font.family(), font.weight()));
+                        font.family(), font.weight(), font.style()));
             }
             return;
         }

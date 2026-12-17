@@ -153,10 +153,17 @@ public final class CssParser {
         List<CssDeclaration> declarations = new ArrayList<>();
         List<CssToken> chunk = new ArrayList<>();
         int parenDepth = 0;
+        int braceDepth = 0;
+        int bracketDepth = 0;
         for (CssToken token : blockTokens) {
+            // Component Value の入れ子（括弧・波括弧・角括弧）の中の ';' では分割しない
             if (token.isDelim("(") || token.kind() == CssToken.Kind.FUNCTION) parenDepth++;
             else if (token.isDelim(")")) parenDepth--;
-            if (token.isDelim(";") && parenDepth == 0) {
+            else if (token.isDelim("{")) braceDepth++;
+            else if (token.isDelim("}")) braceDepth--;
+            else if (token.isDelim("[")) bracketDepth++;
+            else if (token.isDelim("]")) bracketDepth--;
+            if (token.isDelim(";") && parenDepth == 0 && braceDepth == 0 && bracketDepth == 0) {
                 addDeclaration(declarations, chunk);
                 chunk = new ArrayList<>();
                 continue;

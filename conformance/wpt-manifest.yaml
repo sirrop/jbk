@@ -57,9 +57,10 @@ areas:
       - com.github.jbk.css.parser.CssTokenizerTest
     supported:
       - tokenizer/parser separation; strings, comments and escapes are tokenized atomically
+      - escape token boundaries follow CSS Syntax (hex escapes up to 6 digits + optional whitespace); malformed input (e.g. trailing backslash) always terminates
     not_supported:
       - at-rule evaluation (@media etc. are kept uninterpreted)
-      - CSS escape decoding in values/selectors
+      - CSS escape decoding in values/selectors (raw text is preserved)
 
   - wpt: css/css-cascade
     jbk_module: css.cascade, css.style

@@ -92,7 +92,7 @@ public final class CssTokenizer {
         while (pos < input.length()) {
             char c = input.charAt(pos);
             if (c == '\\') {
-                pos += 2; // エスケープは次の文字ごと読み飛ばす
+                consumeEscape();
                 continue;
             }
             if (c == quote) {
@@ -105,6 +105,52 @@ public final class CssTokenizer {
             pos++;
         }
         return token(CssToken.Kind.STRING, start);
+    }
+
+    /**
+     * エスケープを消費する。前提: 現在位置が '\\'。
+     *
+     * <p>CSS Syntax の escape の形に合わせる:</p>
+     * <ul>
+     *   <li>16 進数エスケープ: 最大 6 桁の 16 進数 + 任意の空白 1 つ</li>
+     *   <li>それ以外: 次の 1 文字</li>
+     *   <li>入力末尾の単独バックスラッシュ: それ自体を消費して終了する
+     *       （無限ループや範囲外アクセスを起こさない）</li>
+     * </ul>
+     *
+     * <p>デコード（コードポイントへの変換）は行わず、原文を保持する。</p>
+     */
+    private void consumeEscape() {
+        pos++; // '\\' 自体
+        if (pos >= input.length()) {
+            return; // 末尾の単独バックスラッシュ
+        }
+        char c = input.charAt(pos);
+        if (isHexDigit(c)) {
+            int count = 0;
+            while (pos < input.length() && count < 6 && isHexDigit(input.charAt(pos))) {
+                pos++;
+                count++;
+            }
+            // エスケープ直後の空白は 1 つまでエスケープの一部として消費する
+            if (pos < input.length() && Character.isWhitespace(input.charAt(pos))) {
+                if (input.charAt(pos) == '\r' && pos + 1 < input.length()
+                        && input.charAt(pos + 1) == '\n') {
+                    pos += 2;
+                } else {
+                    pos++;
+                }
+            }
+        } else if (c == '\n' || c == '\r' || c == '\f') {
+            // 改行のエスケープは CSS では不正だが、境界としては消費して進める
+            pos++;
+        } else {
+            pos++;
+        }
+    }
+
+    private boolean isHexDigit(char c) {
+        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
     }
 
     private CssToken consumeNumeric(int start) {
@@ -163,8 +209,9 @@ public final class CssTokenizer {
     private void consumeIdent() {
         while (pos < input.length()) {
             char c = input.charAt(pos);
-            if (c == '\\' && pos + 1 < input.length()) {
-                pos += 2;
+            if (c == '\\') {
+                // 末尾の単独バックスラッシュでも必ず消費が進む（consumeEscape が保証）
+                consumeEscape();
                 continue;
             }
             if (isIdentChar(c)) {
