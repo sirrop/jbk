@@ -103,6 +103,22 @@ Gradle Wrapper はこのサンドボックスで Gradle デーモンが起動で
 
 テスト総数は 116 件、全合格。
 
+## 第4回コードレビュー対応（2026-12-17）
+
+第4回レビューはコミット 1f69dbd 時点のもので、その後に Java 21 移行と
+Phase 4 実装（8552c85）が入ったため、モジュール構成への指摘
+（サブプロジェクト化の明文化）は実装側で解消済み。残りの指摘に対応した。
+
+| # | 指摘 | 対応 |
+|---|---|---|
+| 1 | エスケープ処理で文字列と識別子の規則が混同 | consumeEscapeInString / consumeEscapeInIdentifier に分離。識別子では改行が続くバックスラッシュは有効なエスケープではなく、識別子はそこで終了する |
+| 2 | CRLF の行継続が BAD_STRING になる | 行継続で CRLF を一組として消費するよう修正。あわせて文字列内の生の CR / FF も改行として BAD_STRING 判定に含めた |
+| 3 | 空白判定が Java の isWhitespace | CSS Syntax の 5 文字（TAB / LF / FF / CR / SPACE）専用の isWhitespace に統一。Selector 側の空白スキップも同じ定義に合わせた |
+| 4 | ハイフン + エスケープの識別子を開始できない | isIdentStartAt を would-start-an-identifier 相当に書き換え、`-\31 23` 等を認識する |
+| 5 | Phase 4 計画の構成記述の曖昧さ | Step 1 の記述を実際のサブプロジェクト構成に合わせて修正 |
+
+テスト総数は本体 131 件 + アダプタ 7 件、全合格。
+
 ## Java 21 移行と Phase 4 実装（2026-12-17）
 
 ユーザーの判断により全体を Java 21 へ移行した（build.gradle、CI 案、README）。

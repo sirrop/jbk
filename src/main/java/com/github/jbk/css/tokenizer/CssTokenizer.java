@@ -43,8 +43,8 @@ public final class CssTokenizer {
                 pos = end < 0 ? input.length() : end + 2;
                 continue;
             }
-            if (Character.isWhitespace(c)) {
-                while (pos < input.length() && Character.isWhitespace(input.charAt(pos))) pos++;
+            if (isWhitespace(c)) {
+                while (pos < input.length() && isWhitespace(input.charAt(pos))) pos++;
                 return token(CssToken.Kind.WHITESPACE, start);
             }
             if (c == '"' || c == '\'') return consumeString(c, start);
@@ -92,14 +92,14 @@ public final class CssTokenizer {
         while (pos < input.length()) {
             char c = input.charAt(pos);
             if (c == '\\') {
-                consumeEscape();
+                consumeEscapeInString();
                 continue;
             }
             if (c == quote) {
                 pos++;
                 return token(CssToken.Kind.STRING, start);
             }
-            if (c == '\n') {
+            if (c == '\n' || c == '\r' || c == '\f') {
                 return token(CssToken.Kind.BAD_STRING, start);
             }
             pos++;
@@ -108,19 +108,43 @@ public final class CssTokenizer {
     }
 
     /**
-     * エスケープを消費する。前提: 現在位置が '\\'。
-     *
-     * <p>CSS Syntax の escape の形に合わせる:</p>
-     * <ul>
-     *   <li>16 進数エスケープ: 最大 6 桁の 16 進数 + 任意の空白 1 つ</li>
-     *   <li>それ以外: 次の 1 文字</li>
-     *   <li>入力末尾の単独バックスラッシュ: それ自体を消費して終了する
-     *       （無限ループや範囲外アクセスを起こさない）</li>
-     * </ul>
-     *
-     * <p>デコード（コードポイントへの変換）は行わず、原文を保持する。</p>
+     * エスケープが有効かどうか（CSS Syntax の valid escape）。
+     * '\' の直後が改行でも入力末尾でもない場合に有効。
      */
-    private void consumeEscape() {
+    private boolean isValidEscapeAt(int index) {
+        if (index + 1 >= input.length()) return false;
+        if (input.charAt(index) != '\\') return false;
+        char next = input.charAt(index + 1);
+        return !isNewline(next);
+    }
+
+    private boolean isNewline(char c) {
+        return c == '\n' || c == '\r' || c == '\f';
+    }
+
+    /** CSS Syntax の whitespace（TAB / LF / FF / CR / SPACE の 5 文字のみ）。 */
+    static boolean isWhitespace(char c) {
+        return c == '\t' || c == '\n' || c == '\f' || c == '\r' || c == ' ';
+    }
+
+    /** 改行シーケンスを消費する。CRLF は一組として扱う。前提: 現在位置が改行文字。 */
+    private void consumeNewline() {
+        if (input.charAt(pos) == '\r' && pos + 1 < input.length()
+                && input.charAt(pos + 1) == '\n') {
+            pos += 2;
+        } else {
+            pos++;
+        }
+    }
+
+    /**
+     * エスケープされたコードポイントを消費する（デコードはしない）。
+     * 前提: 現在位置が '\' で、その直後は改行ではない。
+     * 16 進数エスケープは最大 6 桁 + 直後の空白 1 つ（CRLF は一組）まで、
+     * それ以外は次の 1 文字を消費する。入力末尾の単独バックスラッシュでも
+     * 必ず消費が進む。
+     */
+    private void consumeEscapedCodePoint() {
         pos++; // '\\' 自体
         if (pos >= input.length()) {
             return; // 末尾の単独バックスラッシュ
@@ -132,21 +156,44 @@ public final class CssTokenizer {
                 pos++;
                 count++;
             }
-            // エスケープ直後の空白は 1 つまでエスケープの一部として消費する
-            if (pos < input.length() && Character.isWhitespace(input.charAt(pos))) {
-                if (input.charAt(pos) == '\r' && pos + 1 < input.length()
-                        && input.charAt(pos + 1) == '\n') {
-                    pos += 2;
-                } else {
-                    pos++;
-                }
+            if (pos < input.length() && isWhitespace(input.charAt(pos))) {
+                consumeNewlineOrSingleWhitespace();
             }
-        } else if (c == '\n' || c == '\r' || c == '\f') {
-            // 改行のエスケープは CSS では不正だが、境界としては消費して進める
-            pos++;
         } else {
             pos++;
         }
+    }
+
+    private void consumeNewlineOrSingleWhitespace() {
+        if (input.charAt(pos) == '\r' || input.charAt(pos) == '\n') {
+            consumeNewline();
+        } else {
+            pos++;
+        }
+    }
+
+    /**
+     * 文字列内のエスケープを消費する。
+     * バックスラッシュ + 改行は行継続として、改行シーケンスごと消費する
+     * （CRLF は一組）。それ以外は通常のエスケープとして消費する。
+     * 前提: 現在位置が '\'。
+     */
+    private void consumeEscapeInString() {
+        if (pos + 1 < input.length() && isNewline(input.charAt(pos + 1))) {
+            pos++; // '\\'
+            consumeNewline();
+            return;
+        }
+        consumeEscapedCodePoint();
+    }
+
+    /**
+     * 識別子内のエスケープを消費する。
+     * 改行が続く場合は有効なエスケープではないため呼び出し側で判定し、
+     * ここは有効なエスケープ前提で消費する。前提: 現在位置が '\'。
+     */
+    private void consumeEscapeInIdentifier() {
+        consumeEscapedCodePoint();
     }
 
     private boolean isHexDigit(char c) {
@@ -190,7 +237,7 @@ public final class CssTokenizer {
             if (name.equalsIgnoreCase("url")) {
                 // 引用符なし URL は ')' までを単一トークンにする
                 int save = pos;
-                while (pos < input.length() && Character.isWhitespace(input.charAt(pos))) pos++;
+                while (pos < input.length() && isWhitespace(input.charAt(pos))) pos++;
                 if (pos < input.length() && (input.charAt(pos) == '"' || input.charAt(pos) == '\'')) {
                     pos = save;
                     return token(CssToken.Kind.FUNCTION, start);
@@ -210,8 +257,12 @@ public final class CssTokenizer {
         while (pos < input.length()) {
             char c = input.charAt(pos);
             if (c == '\\') {
-                // 末尾の単独バックスラッシュでも必ず消費が進む（consumeEscape が保証）
-                consumeEscape();
+                if (!isValidEscapeAt(pos)) {
+                    // 改行や入力末尾が続くバックスラッシュは有効なエスケープではなく、
+                    // 識別子はここで終わる（バックスラッシュは次のトークンになる）
+                    break;
+                }
+                consumeEscapeInIdentifier();
                 continue;
             }
             if (isIdentChar(c)) {
@@ -235,10 +286,15 @@ public final class CssTokenizer {
         if (index >= input.length()) return false;
         char c = input.charAt(index);
         if (c == '-') {
-            return index + 1 < input.length()
-                    && (isIdentChar(input.charAt(index + 1)) || input.charAt(index + 1) == '-');
+            // '-' の後に識別子文字 / '-' / 有効なエスケープが続く場合に識別子開始
+            if (index + 1 >= input.length()) return false;
+            char next = input.charAt(index + 1);
+            return isIdentChar(next) || next == '-' || isValidEscapeAt(index + 1);
         }
-        return isIdentChar(c) && !isDigit(c) || c == '\\' || c >= 0x80;
+        if (c == '\\') {
+            return isValidEscapeAt(index);
+        }
+        return (isIdentChar(c) && !isDigit(c)) || c >= 0x80;
     }
 
     private boolean isIdentChar(char c) {

@@ -68,6 +68,56 @@ class TokenizerRobustnessTest {
     }
 
     @Test
+    void stringLineContinuationWithCrlfIsNotBadString() {
+        // バックスラッシュ + CRLF は行継続。CR だけ消費して LF を残すと BAD_STRING になる
+        List<CssToken> tokens = CssTokenizer.tokenize("\"foo\\\r\nbar\"");
+        assertEquals(CssToken.Kind.STRING, tokens.get(0).kind());
+        List<CssToken> lf = CssTokenizer.tokenize("\"foo\\\nbar\"");
+        assertEquals(CssToken.Kind.STRING, lf.get(0).kind());
+    }
+
+    @Test
+    void backslashNewlineEndsIdentifier() {
+        // 識別子ではバックスラッシュ+改行は有効なエスケープではないため、
+        // 識別子はそこで終わり、バックスラッシュは独立した DELIM になる
+        List<CssToken> tokens = CssTokenizer.tokenize(".foo\\\nbar { }");
+        var kinds = tokens.stream().map(CssToken::kind).toList();
+        int foo = -1, delim = -1, bar = -1;
+        for (int i = 0; i < tokens.size(); i++) {
+            if (tokens.get(i).text().equals("foo")) foo = i;
+            if (tokens.get(i).kind() == CssToken.Kind.DELIM && tokens.get(i).text().equals("\\")) delim = i;
+            if (tokens.get(i).text().equals("bar")) bar = i;
+        }
+        assertTrue(foo >= 0 && delim > foo && bar > delim,
+                "foo / \\ / bar の順になること: " + tokens + " kinds=" + kinds);
+    }
+
+    @Test
+    void hyphenFollowedByEscapeStartsIdentifier() {
+        // .-\31 23 のようなクラス名も 1 つの IDENT として認識される
+        List<CssToken> tokens = CssTokenizer.tokenize(".-\\31 23 { }");
+        assertTrue(tokens.stream().anyMatch(t -> t.kind() == CssToken.Kind.IDENT
+                && t.text().equals("-\\31 23")), "tokens: " + tokens);
+    }
+
+    @Test
+    void onlyCssWhitespaceIsWhitespace() {
+        // U+000B (VT) は Java では空白だが CSS では空白ではない → DELIM になる
+        List<CssToken> tokens = CssTokenizer.tokenize("a\u000Bb");
+        assertTrue(tokens.stream().noneMatch(t -> t.kind() == CssToken.Kind.WHITESPACE),
+                "tokens: " + tokens);
+        assertTrue(tokens.stream().anyMatch(t -> t.kind() == CssToken.Kind.DELIM
+                && t.text().equals("\u000B")), "tokens: " + tokens);
+    }
+
+    @Test
+    void hexEscapeConsumesCrlfAsOneWhitespace() {
+        List<CssToken> tokens = CssTokenizer.tokenize(".\\31\r\n23 { }");
+        assertTrue(tokens.stream().anyMatch(t -> t.kind() == CssToken.Kind.IDENT
+                && t.text().equals("\\31\r\n23")), "tokens: " + tokens);
+    }
+
+    @Test
     void semicolonInsideBracketsIsNotSplit() {
         List<CssDeclaration> declarations = CssParser.parseDeclarations("--x: [a;b]; color: red");
         assertEquals(2, declarations.size());

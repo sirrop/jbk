@@ -56,7 +56,7 @@ JavaScript の Realm（GraalVM Context）と DOM のライフサイクルは分�
 
 ## 2. 実装ステップ
 
-### Step 1: GraalJavaScriptEngine（javascript パッケージ内の adapter サブパッケージ）
+### Step 1: GraalJavaScriptEngine（サブプロジェクト `javascript-graaljs` 内）
 - `JavaScriptEngine` / `JavaScriptEngineFactory` の実装として
   `GraalJavaScriptEngineFactory` を追加する。
 - PageContext ごとに GraalVM Context を 1 つ生成する（= Realm の単位）。

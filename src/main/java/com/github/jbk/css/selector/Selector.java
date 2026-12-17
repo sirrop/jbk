@@ -477,11 +477,16 @@ public final class Selector {
 
         private boolean skipWhitespace() {
             boolean had = false;
-            while (!eof() && Character.isWhitespace(source.charAt(pos))) {
+            while (!eof() && isCssWhitespace(source.charAt(pos))) {
                 pos++;
                 had = true;
             }
             return had;
+        }
+
+        /** CSS Syntax の whitespace（TAB / LF / FF / CR / SPACE のみ）。 */
+        private boolean isCssWhitespace(char c) {
+            return c == '\t' || c == '\n' || c == '\f' || c == '\r' || c == ' ';
         }
 
         private boolean eof() {

@@ -58,6 +58,7 @@ areas:
     supported:
       - tokenizer/parser separation; strings, comments and escapes are tokenized atomically
       - escape token boundaries follow CSS Syntax (hex escapes up to 6 digits + optional whitespace); malformed input (e.g. trailing backslash) always terminates
+      - string and identifier escapes are handled separately: backslash-newline is a line continuation in strings (CRLF counts as one newline) but ends an identifier; whitespace is exactly the 5 CSS characters; hyphen followed by a valid escape starts an identifier
     not_supported:
       - at-rule evaluation (@media etc. are kept uninterpreted)
       - CSS escape decoding in values/selectors (raw text is preserved)
