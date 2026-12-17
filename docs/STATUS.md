@@ -10,7 +10,7 @@
 | Phase 1 Runtime MVP | 完了 | 受け入れ条件を単体テストで担保（下記） |
 | Phase 2 HTML / DOM MVP | 完了（部分対応） | 受け入れ条件サンプルをテスト化。対応範囲は conformance/wpt-manifest.yaml |
 | Phase 3 CSS / Rendering MVP | 完了（部分対応） | Parser / Cascade / Computed Style / Block Layout / Paint を実装し、Runtime の描画パイプラインへ接続。受け入れ条件（文字・背景・ブロック描画）を統合テストで担保 |
-| Phase 4 JavaScript MVP | 未着手 | 抽象化（JavaScriptEngine / Factory）のみ |
+| Phase 4 JavaScript MVP | 完了（部分対応） | GraalJS アダプタ（別モジュール javascript-graaljs）、Realm、DOM Binding、Console、ロード時スクリプト実行。イベント連携・タイマー等は Phase 5 |
 | Phase 5 Web API / 拡張 | 未着手 | 仕様追補で定義済み |
 | Phase 6 標準準拠の拡大 | 未着手 | Flexbox / Grid / WPT 導入 |
 
@@ -21,12 +21,18 @@
 - event: `Event`、`Events`（Mouse/Keyboard/Resize/Timer/Custom）、`EventQueue`、`EventHandler`
 - rendering: `Canvas`、`Renderer`、`DisplayList`（描画命令の中間層）
 - scheduler: `Scheduler`、`RuntimeScheduler`（タスクは Runtime スレッドで実行）
-- javascript: `JavaScriptEngine`、`JavaScriptEngineFactory`（抽象化のみ）
+- javascript: `JavaScriptEngine`、`JavaScriptEngineFactory`（本体は SPI のみ）
+- javascript-graaljs（別モジュール）: `GraalJavaScriptEngineFactory`、
+  `GraalJavaScriptEngine`、`JsDocument`、`JsElement`、`JsNode`、`JsConsole`
+  （GraalVM Polyglot 24.1.2、UPL 1.0）
 - dom: `Node`、`Document`、`Element`、`Attr`、`Text`、`Comment`、`NodeList`、
   `DocumentFragment`、`DocumentType` と各 `*Impl` 実装（Phase 2）
 - html.tokenizer: `HtmlTokenizer`、`Token`
 - html.parser: `HtmlParser`（Tree Construction 部分実装）、`HtmlSerializer`
 - css.selector: `Selector`（基本セレクタ + コンビネータ）
+- css.tokenizer / css.parser: `CssTokenizer`、`CssParser`
+- css.style / css.cascade: `ComputedStyle`、`StyleEngine`（Cascade）
+- css.layout: `BlockLayout`、`LayoutBox`（TextRun 対応）
 - utils: `Preconditions`
 
 ## 依存ライブラリ
@@ -102,6 +108,16 @@ Gradle Wrapper はこのサンドボックスで Gradle デーモンが起動で
 | 8 | Gradle Wrapper / CI | ワークフローは用意済みだが連携権限（workflows）不足で未反映。Wrapper は jar がバイナリのためテキスト転送の連携では追加できず、通常環境での `gradle wrapper` 実行が残課題（ユーザー側作業） |
 
 テスト総数は 116 件、全合格。
+
+## 第7回コードレビュー対応（2026-12-17、評価 A−）
+
+| Issue | 内容 | 対応 |
+|---|---|---|
+| #9 (P2) | FinalizationRegistry が新しいキャッシュエントリを削除する競合 | finalizer で現在の WeakRef を確認し、新しいファサードが生存していれば削除しないよう修正。WeakRef / FinalizationRegistry が GraalJS 24.1.2 で利用可能であることをテストで明示（未対応環境では強参照フォールバックとなり、その場合は Realm の寿命＝ロード単位に bounded される） |
+| − (P2) | STATUS.md 冒頭の古い実装状況 | Phase 4 の行と主要クラス一覧（javascript-graaljs、CSS 各層）を現状に合わせて更新 |
+
+Phase 5 の進め方として、イベントループ統合の設計書
+（docs/PHASE5-DESIGN.md）を作成した。実装は設計レビュー後に着手する。
 
 ## 第6回コードレビュー対応（2026-12-17、評価 A−）
 

@@ -64,7 +64,13 @@ public final class GraalJavaScriptEngine implements JavaScriptEngine {
               // 保持し続けない（Issue #5）。未対応環境では強参照にフォールバックする。
               const cache = new Map();
               const registry = typeof FinalizationRegistry !== 'undefined'
-                ? new FinalizationRegistry(function (id) { cache.delete(id); })
+                ? new FinalizationRegistry(function (id) {
+                    // finalizer は非同期のため、同じ ID に新しいファサードが
+                    // 再登録されている可能性がある。現在の WeakRef を確認し、
+                    // 新しいファサードが生存していれば削除しない（Issue #9）
+                    const ref = cache.get(id);
+                    if (ref && !ref.deref()) cache.delete(id);
+                  })
                 : { register: function () {}, unregister: function () {} };
               function weakHold(w) {
                 return typeof WeakRef !== 'undefined' ? new WeakRef(w) : { deref: function () { return w; } };

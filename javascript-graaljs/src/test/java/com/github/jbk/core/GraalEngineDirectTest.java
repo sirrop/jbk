@@ -72,6 +72,37 @@ class GraalEngineDirectTest {
     }
 
     @Test
+    void weakRefAndFinalizationRegistryAreSupported() {
+        // Issue #5 / #9: キャッシュ方針は WeakRef + FinalizationRegistry 前提。
+        // GraalJS 24.1.2 で両方が利用可能であることを明示的に確認する
+        // （未対応環境では強参照フォールバックになり、リーク対策が成立しない）
+        JavaScriptEngine engine = newEngine(contextWith("<p>x</p>"), new CopyOnWriteArrayList<>());
+        try {
+            assertEquals("function", engine.evaluate("typeof WeakRef"));
+            assertEquals("function", engine.evaluate("typeof FinalizationRegistry"));
+        } finally {
+            engine.close();
+        }
+    }
+
+    @Test
+    void facadeIdentitySurvivesRepeatedAccess() {
+        JavaScriptEngine engine = newEngine(
+                contextWith("<body><p id=\"a\">x</p></body>"), new CopyOnWriteArrayList<>());
+        try {
+            // 参照を保持したまま何度取得しても同一ファサードが返ること
+            assertEquals(Boolean.TRUE, engine.evaluate(
+                    "var a1 = document.getElementById('a');"
+                            + "var a2 = document.getElementById('a');"
+                            + "var a3 = document.querySelector('#a');"
+                            + "a1 === a2 && a2 === a3"
+                            + " && a1 === document.body.childNodes[0].parentNode.childNodes[0]"));
+        } finally {
+            engine.close();
+        }
+    }
+
+    @Test
     void bindingIdIsStablePerNode() {
         JavaScriptEngine engine = newEngine(
                 contextWith("<body><p id=\"a\">x</p><p id=\"b\">y</p></body>"),
