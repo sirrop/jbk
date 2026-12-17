@@ -32,11 +32,19 @@ public final class Painter {
             return;
         }
         if (box.getKind() == LayoutBox.Kind.TEXT_LINE) {
-            double fontSize = style != null ? style.fontSizePx() : 16;
-            String color = style != null ? style.get("color") : "#000000";
-            // y は行ボックスの上端。ベースラインはフォントサイズ分下げる近似
-            out.add(new DisplayList.DrawCommand.DrawText(
-                    box.getText(), box.getX(), box.getY() + fontSize, fontSize, color));
+            // ランごとに描画する（ラン単位でスタイルが保持されている）
+            for (LayoutBox.TextRun run : box.getRuns()) {
+                ComputedStyle runStyle = run.style();
+                double fontSize = runStyle != null ? runStyle.fontSizePx() : 16;
+                String color = runStyle != null ? runStyle.get("color") : "#000000";
+                FontDescriptor font = runStyle != null
+                        ? FontDescriptor.from(runStyle)
+                        : new FontDescriptor("sans-serif", fontSize, "normal", "normal");
+                // y は行ボックスの上端。ベースラインはフォントサイズ分下げる近似
+                out.add(new DisplayList.DrawCommand.DrawText(
+                        run.text(), run.x(), box.getY() + fontSize, fontSize, color,
+                        font.family(), font.weight()));
+            }
             return;
         }
 

@@ -15,6 +15,7 @@ module com.github.jbk {
     exports com.github.jbk.html.parser;
     exports com.github.jbk.css.selector;
     exports com.github.jbk.css.parser;
+    exports com.github.jbk.css.tokenizer;
     exports com.github.jbk.css.style;
     exports com.github.jbk.css.cascade;
     exports com.github.jbk.css.layout;

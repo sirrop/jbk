@@ -3,32 +3,32 @@ package com.github.jbk.css.parser;
 import com.github.jbk.css.style.CssDeclaration;
 import com.github.jbk.css.style.StyleRule;
 import com.github.jbk.css.style.Stylesheet;
+import com.github.jbk.css.tokenizer.CssToken;
+import com.github.jbk.css.tokenizer.CssTokenizer;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * CSS パーサー（仕様書 7.2）。CSS Syntax Module を参考にした部分実装。
+ * CSS パーサー（仕様書 7.2）。字句解析は {@link CssTokenizer} に分離し、
+ * ここではトークン列からルールと宣言を構築する構文解析に専念する。
  *
- * <p>対応範囲:</p>
- * <ul>
- *   <li>スタイルルール（セレクタ + 宣言ブロック）</li>
- *   <li>宣言（property: value、!important）</li>
- *   <li>コメント（/* *\/）</li>
- *   <li>文字列・括弧を含む値（url(...)、rgb(...) 等）</li>
- *   <li>At-rule は内容を解釈せず {@link Stylesheet.AtRule} として保持する
- *       （@media 等の評価は未対応であることを明示する）</li>
- * </ul>
+ * <p>文字列・コメントはトークナイザーが原子化するため、
+ * 文字列中の波括弧やセミコロンが構文を壊すことはない。</p>
  *
- * <p>構文エラーは可能な範囲で回復する（不正な宣言は読み飛ばす）。</p>
+ * <p>At-rule は内容を解釈せず {@link Stylesheet.AtRule} として保持する
+ * （@media 等の評価は未対応であることを明示する）。
+ * 構文エラーは可能な範囲で回復する（不正な宣言は読み飛ばす）。</p>
  */
 public final class CssParser {
 
-    private final String input;
+    private final String source;
+    private final List<CssToken> tokens;
     private int pos;
 
-    private CssParser(String input) {
-        this.input = input == null ? "" : input;
+    private CssParser(String css) {
+        this.source = css == null ? "" : css;
+        this.tokens = CssTokenizer.tokenize(this.source);
     }
 
     public static Stylesheet parse(String css) {
@@ -38,213 +38,176 @@ public final class CssParser {
     /** style 属性などの宣言リストだけを解析する。 */
     public static List<CssDeclaration> parseDeclarations(String text) {
         CssParser parser = new CssParser(text);
-        return parser.parseDeclarationBlock(true);
+        return parser.parseDeclarationsFrom(parser.tokens);
     }
+
+    // ---------------------------------------------------------------
 
     private Stylesheet parseStylesheet() {
         List<StyleRule> rules = new ArrayList<>();
         List<Stylesheet.AtRule> atRules = new ArrayList<>();
-        skipWhitespaceAndComments();
         while (!eof()) {
-            if (peek() == '@') {
+            CssToken token = peek();
+            if (token.kind() == CssToken.Kind.WHITESPACE) {
+                pos++;
+            } else if (token.kind() == CssToken.Kind.AT_KEYWORD) {
                 atRules.add(readAtRule());
+            } else if (token.isDelim("}") || token.isDelim("<!--") || token.isDelim("-->")) {
+                pos++; // 迷子の閉じ括弧や CDO/CDC は読み飛ばす
             } else {
                 StyleRule rule = readStyleRule();
                 if (rule != null) rules.add(rule);
             }
-            skipWhitespaceAndComments();
         }
         return new Stylesheet(rules, atRules);
     }
 
     private StyleRule readStyleRule() {
-        int start = pos;
-        // セレクタは '{' まで（文字列と括弧を考慮）
-        String selectorText = readUntilBlockStart();
-        if (selectorText == null) return null;
-        List<CssDeclaration> declarations = parseDeclarationBlock(false);
-        String selector = selectorText.trim();
+        int selectorStart = -1;
+        int selectorEnd = -1;
+        int parenDepth = 0;
+        while (!eof()) {
+            CssToken token = peek();
+            if (token.isDelim("{") && parenDepth == 0) {
+                selectorEnd = token.start();
+                pos++;
+                break;
+            }
+            if (token.isDelim("(") || token.kind() == CssToken.Kind.FUNCTION) parenDepth++;
+            else if (token.isDelim(")")) parenDepth--;
+            if (selectorStart < 0 && token.kind() != CssToken.Kind.WHITESPACE) {
+                selectorStart = token.start();
+            }
+            pos++;
+        }
+        if (selectorStart < 0 || selectorEnd < 0) return null;
+        String selector = source.substring(selectorStart, selectorEnd).trim();
+
+        // ブロックのトークン範囲を決める（波括弧の対応。文字列は単一トークンなので影響しない）
+        List<CssToken> blockTokens = new ArrayList<>();
+        int braceDepth = 1;
+        while (!eof()) {
+            CssToken token = peek();
+            pos++;
+            if (token.isDelim("{")) braceDepth++;
+            else if (token.isDelim("}")) {
+                braceDepth--;
+                if (braceDepth == 0) break;
+            }
+            blockTokens.add(token);
+        }
         if (selector.isEmpty()) return null;
-        return new StyleRule(selector, declarations);
-    }
-
-    private String readUntilBlockStart() {
-        StringBuilder sb = new StringBuilder();
-        int parenDepth = 0;
-        while (!eof()) {
-            char c = input.charAt(pos);
-            if (c == '/' && pos + 1 < input.length() && input.charAt(pos + 1) == '*') {
-                skipComment();
-                continue;
-            }
-            if (c == '(') parenDepth++;
-            else if (c == ')') parenDepth--;
-            else if (c == '{' && parenDepth == 0) {
-                pos++;
-                return sb.toString();
-            } else if (c == '}' && parenDepth == 0) {
-                pos++; // 迷子の '}' は読み飛ばす
-                return null;
-            }
-            sb.append(c);
-            pos++;
-        }
-        return null;
-    }
-
-    /** 宣言ブロックを読む。eofTerminated の場合は '}' なしで終わってよい。 */
-    private List<CssDeclaration> parseDeclarationBlock(boolean eofTerminated) {
-        List<CssDeclaration> declarations = new ArrayList<>();
-        StringBuilder current = new StringBuilder();
-        int parenDepth = 0;
-        char quote = 0;
-        while (!eof()) {
-            char c = input.charAt(pos);
-            if (quote != 0) {
-                current.append(c);
-                if (c == quote) quote = 0;
-                pos++;
-                continue;
-            }
-            if (c == '"' || c == '\'') {
-                quote = c;
-                current.append(c);
-                pos++;
-                continue;
-            }
-            if (c == '/' && pos + 1 < input.length() && input.charAt(pos + 1) == '*') {
-                skipComment();
-                continue;
-            }
-            if (c == '(') parenDepth++;
-            else if (c == ')') parenDepth--;
-            else if (c == ';' && parenDepth == 0) {
-                addDeclaration(declarations, current.toString());
-                current.setLength(0);
-                pos++;
-                continue;
-            } else if (c == '}' && parenDepth == 0) {
-                pos++;
-                addDeclaration(declarations, current.toString());
-                return declarations;
-            }
-            current.append(c);
-            pos++;
-        }
-        if (eofTerminated) {
-            addDeclaration(declarations, current.toString());
-        }
-        return declarations;
-    }
-
-    private void addDeclaration(List<CssDeclaration> out, String text) {
-        String trimmed = text.trim();
-        if (trimmed.isEmpty()) return;
-        int colon = indexOfTopLevelColon(trimmed);
-        if (colon < 0) return; // 不正な宣言は読み飛ばす（エラー回復）
-        String property = trimmed.substring(0, colon).trim().toLowerCase(java.util.Locale.ROOT);
-        String value = trimmed.substring(colon + 1).trim();
-        boolean important = false;
-        if (value.toLowerCase(java.util.Locale.ROOT).endsWith("!important")) {
-            important = true;
-            value = value.substring(0, value.length() - "!important".length()).trim();
-        }
-        if (!property.isEmpty() && !value.isEmpty()) {
-            out.add(new CssDeclaration(property, value, important));
-        }
-    }
-
-    private int indexOfTopLevelColon(String text) {
-        int depth = 0;
-        char quote = 0;
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (quote != 0) {
-                if (c == quote) quote = 0;
-                continue;
-            }
-            if (c == '"' || c == '\'') quote = c;
-            else if (c == '(') depth++;
-            else if (c == ')') depth--;
-            else if (c == ':' && depth == 0) return i;
-        }
-        return -1;
+        return new StyleRule(selector, parseDeclarationsFrom(blockTokens));
     }
 
     private Stylesheet.AtRule readAtRule() {
-        pos++; // '@'
-        String name = readName();
-        // prelude は ';' または '{' まで
-        StringBuilder prelude = new StringBuilder();
+        CssToken at = peek();
+        pos++;
+        String name = at.text().substring(1);
+        int preludeStart = -1;
+        int parenDepth = 0;
         while (!eof()) {
-            char c = input.charAt(pos);
-            if (c == ';') {
+            CssToken token = peek();
+            if (token.isDelim(";") && parenDepth == 0) {
+                String prelude = preludeStart < 0 ? ""
+                        : source.substring(preludeStart, token.start()).trim();
                 pos++;
-                return new Stylesheet.AtRule(name, prelude.toString().trim(), null);
+                return new Stylesheet.AtRule(name, prelude, null);
             }
-            if (c == '{') {
+            if (token.isDelim("{") && parenDepth == 0) {
+                String prelude = preludeStart < 0 ? ""
+                        : source.substring(preludeStart, token.start()).trim();
                 pos++;
-                String content = readBalancedBlock();
-                return new Stylesheet.AtRule(name, prelude.toString().trim(), content);
-            }
-            prelude.append(c);
-            pos++;
-        }
-        return new Stylesheet.AtRule(name, prelude.toString().trim(), null);
-    }
-
-    private String readBalancedBlock() {
-        StringBuilder sb = new StringBuilder();
-        int depth = 1;
-        while (!eof()) {
-            char c = input.charAt(pos);
-            if (c == '{') depth++;
-            else if (c == '}') {
-                depth--;
-                if (depth == 0) {
+                int contentStart = token.end();
+                int depth = 1;
+                int contentEnd = source.length();
+                while (!eof()) {
+                    CssToken inner = peek();
                     pos++;
-                    return sb.toString();
+                    if (inner.isDelim("{")) depth++;
+                    else if (inner.isDelim("}")) {
+                        depth--;
+                        if (depth == 0) {
+                            contentEnd = inner.start();
+                            break;
+                        }
+                    }
                 }
+                return new Stylesheet.AtRule(name, prelude, source.substring(contentStart, contentEnd));
             }
-            sb.append(c);
+            if (token.isDelim("(") || token.kind() == CssToken.Kind.FUNCTION) parenDepth++;
+            else if (token.isDelim(")")) parenDepth--;
+            if (preludeStart < 0 && token.kind() != CssToken.Kind.WHITESPACE) {
+                preludeStart = token.start();
+            }
             pos++;
         }
-        return sb.toString();
+        return new Stylesheet.AtRule(name, "", null);
     }
 
-    private String readName() {
-        int start = pos;
-        while (!eof()) {
-            char c = input.charAt(pos);
-            if (Character.isLetterOrDigit(c) || c == '-') pos++;
-            else break;
+    // ---------------------------------------------------------------
+    // 宣言
+    // ---------------------------------------------------------------
+
+    private List<CssDeclaration> parseDeclarationsFrom(List<CssToken> blockTokens) {
+        List<CssDeclaration> declarations = new ArrayList<>();
+        List<CssToken> chunk = new ArrayList<>();
+        int parenDepth = 0;
+        for (CssToken token : blockTokens) {
+            if (token.isDelim("(") || token.kind() == CssToken.Kind.FUNCTION) parenDepth++;
+            else if (token.isDelim(")")) parenDepth--;
+            if (token.isDelim(";") && parenDepth == 0) {
+                addDeclaration(declarations, chunk);
+                chunk = new ArrayList<>();
+                continue;
+            }
+            chunk.add(token);
         }
-        return input.substring(start, pos);
+        addDeclaration(declarations, chunk);
+        return declarations;
     }
 
-    private void skipWhitespaceAndComments() {
-        while (!eof()) {
-            if (Character.isWhitespace(input.charAt(pos))) {
-                pos++;
-            } else if (input.charAt(pos) == '/' && pos + 1 < input.length()
-                    && input.charAt(pos + 1) == '*') {
-                skipComment();
-            } else {
-                break;
+    private void addDeclaration(List<CssDeclaration> out, List<CssToken> chunk) {
+        // 先頭のプロパティ名（IDENT）と ':' を探す
+        int i = 0;
+        while (i < chunk.size() && chunk.get(i).kind() == CssToken.Kind.WHITESPACE) i++;
+        if (i >= chunk.size() || chunk.get(i).kind() != CssToken.Kind.IDENT) return;
+        String property = chunk.get(i).text().toLowerCase(java.util.Locale.ROOT);
+        i++;
+        while (i < chunk.size() && chunk.get(i).kind() == CssToken.Kind.WHITESPACE) i++;
+        if (i >= chunk.size() || !chunk.get(i).isDelim(":")) return;
+
+        // 末尾の !important を検出する
+        int end = chunk.size() - 1;
+        while (end >= 0 && chunk.get(end).kind() == CssToken.Kind.WHITESPACE) end--;
+        boolean important = false;
+        int lastValueToken = chunk.size() - 1;
+        if (end >= 1
+                && chunk.get(end).kind() == CssToken.Kind.IDENT
+                && chunk.get(end).text().equalsIgnoreCase("important")) {
+            int bang = end - 1;
+            while (bang >= 0 && chunk.get(bang).kind() == CssToken.Kind.WHITESPACE) bang--;
+            if (bang >= 0 && chunk.get(bang).isDelim("!")) {
+                important = true;
+                lastValueToken = bang - 1;
             }
         }
-    }
-
-    private void skipComment() {
-        int end = input.indexOf("*/", pos + 2);
-        pos = end < 0 ? input.length() : end + 2;
+        // 値はトークン列から再構成する（コメントはトークナイザーが除去済みのため混入しない）
+        StringBuilder value = new StringBuilder();
+        for (int t = i + 1; t <= lastValueToken && t < chunk.size(); t++) {
+            value.append(chunk.get(t).text());
+        }
+        String valueText = value.toString().trim();
+        if (!valueText.isEmpty()) {
+            out.add(new CssDeclaration(property, valueText, important));
+        }
     }
 
     private boolean eof() {
-        return pos >= input.length();
+        return pos >= tokens.size();
     }
 
-    private char peek() {
-        return input.charAt(pos);
+    private CssToken peek() {
+        return tokens.get(pos);
     }
 }

@@ -72,8 +72,9 @@ final class Page {
             // Phase 2: HTML を解析して Document を生成する
             context.setDocument(new com.github.jbk.html.parser.HtmlParser().parse(html));
             context.setLocation(null);
-            state.set(PageState.READY);
+            // READY は「描画まで完了」を意味するよう、描画の後に状態を遷移させる
             requestRender();
+            state.set(PageState.READY);
         } catch (RuntimeException e) {
             state.set(PageState.FAILED);
             runtime.reportError(e);
@@ -113,8 +114,8 @@ final class Page {
             context.setSourceHtml(html);
             context.setDocument(new com.github.jbk.html.parser.HtmlParser().parse(html));
             context.setLocation(uri);
-            state.set(PageState.READY);
             requestRender();
+            state.set(PageState.READY);
         } catch (RuntimeException e) {
             state.set(PageState.FAILED);
             runtime.reportError(e);
@@ -206,7 +207,8 @@ final class Page {
                 double width = context.getWidth() > 0 ? context.getWidth() : 800;
                 double height = context.getHeight() > 0 ? context.getHeight() : 600;
                 var layout = com.github.jbk.css.layout.BlockLayout.layout(
-                        document, styles, width, height);
+                        document, styles, width, height,
+                        runtime.configuration().getTextMeasurer());
                 displayList = com.github.jbk.rendering.Painter.paint(layout);
             }
         } catch (RuntimeException e) {
@@ -295,8 +297,9 @@ final class Page {
             }
             checkNotDisposed();
             runtime.enqueueTask(() -> {
+                // ビューポートが変わったら Style / Layout / Paint を再実行する
                 context.setSize(width, height);
-                runtime.configuration().getCanvas().invalidate();
+                requestRender();
             });
             runtime.eventQueue().offer(new com.github.jbk.event.Events.ResizeEvent(width, height));
         }

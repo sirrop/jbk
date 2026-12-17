@@ -37,20 +37,34 @@ import java.util.Map;
 public final class BlockLayout {
 
     private final StyleEngine.StyleResult styles;
+    private final com.github.jbk.rendering.TextMeasurer textMeasurer;
     private final Map<Element, LayoutBox> boxesByElement = new IdentityHashMap<>();
     private double viewportWidth;
     private double viewportHeight;
 
-    private BlockLayout(StyleEngine.StyleResult styles) {
+    private BlockLayout(StyleEngine.StyleResult styles,
+                        com.github.jbk.rendering.TextMeasurer textMeasurer) {
         this.styles = styles;
+        this.textMeasurer = textMeasurer;
     }
 
-    /** Document 全体をレイアウトし、html 要素のボックスを返す。 */
+    /** Document 全体をレイアウトし、html 要素のボックスを返す（近似計測）。 */
     public static LayoutBox layout(Document document, StyleEngine.StyleResult styles,
                                    double viewportWidth, double viewportHeight) {
+        return layout(document, styles, viewportWidth, viewportHeight,
+                com.github.jbk.rendering.TextMeasurer.APPROXIMATE);
+    }
+
+    /**
+     * Document 全体をレイアウトする。テキスト計測は引数の TextMeasurer に従い、
+     * 描画側も同じ計測基準を使うこと（フォントメトリクスの整合性）。
+     */
+    public static LayoutBox layout(Document document, StyleEngine.StyleResult styles,
+                                   double viewportWidth, double viewportHeight,
+                                   com.github.jbk.rendering.TextMeasurer textMeasurer) {
         Element root = document.getDocumentElement();
         if (root == null) return null;
-        BlockLayout engine = new BlockLayout(styles);
+        BlockLayout engine = new BlockLayout(styles, textMeasurer);
         engine.viewportWidth = viewportWidth;
         engine.viewportHeight = viewportHeight;
         return engine.layoutBlockElement((ElementImpl) root, 0, 0, viewportWidth, viewportHeight);
@@ -210,12 +224,18 @@ public final class BlockLayout {
     private record InlineItem(String word, ComputedStyle style, boolean spaceBefore) {
     }
 
+    /** インライン収集中の状態。テキストノード境界を越えて空白を引き継ぐ。 */
+    private static final class InlineCollector {
+        final List<InlineItem> items = new ArrayList<>();
+        boolean pendingSpace;
+    }
+
     private double layoutChildren(ElementImpl element, LayoutBox box, double contentX, double contentY,
                                   double contentWidth, double containingHeight) {
         double cursor = contentY;
         double previousBottomMargin = 0;
         boolean firstInFlow = true;
-        List<InlineItem> inlineRun = new ArrayList<>();
+        InlineCollector inlineRun = new InlineCollector();
         List<ElementImpl> absoluteChildren = new ArrayList<>();
 
         var children = element.getChildNodes();
@@ -224,7 +244,7 @@ public final class BlockLayout {
 
             boolean flush = node == null;
             if (node instanceof Text text) {
-                inlineRun.addAll(tokenizeInline(text.getData(), box.getStyle()));
+                tokenizeInline(text.getData(), box.getStyle(), inlineRun);
             } else if (node instanceof ElementImpl child) {
                 ComputedStyle childStyle = styles.get(child);
                 String display = childStyle.display();
@@ -242,8 +262,8 @@ public final class BlockLayout {
                     double gap = firstInFlow ? childMarginTop
                             : Math.max(previousBottomMargin, childMarginTop);
                     // インライン run を先に流す
-                    cursor = flushInlineRun(box, element, inlineRun, contentX, cursor, contentWidth);
-                    inlineRun = new ArrayList<>();
+                    cursor = flushInlineRun(box, element, inlineRun.items, contentX, cursor, contentWidth);
+                    inlineRun = new InlineCollector();
                     if (box.getChildren().size() > 0 && lastChildWasLine(box)) {
                         // 行の直後はマージン相殺の対象外
                         gap = childMarginTop;
@@ -257,9 +277,9 @@ public final class BlockLayout {
                     flush = false;
                 }
             }
-            if (flush && !inlineRun.isEmpty()) {
-                cursor = flushInlineRun(box, element, inlineRun, contentX, cursor, contentWidth);
-                inlineRun = new ArrayList<>();
+            if (flush && !inlineRun.items.isEmpty()) {
+                cursor = flushInlineRun(box, element, inlineRun.items, contentX, cursor, contentWidth);
+                inlineRun = new InlineCollector();
                 previousBottomMargin = 0;
                 firstInFlow = false;
             }
@@ -283,13 +303,13 @@ public final class BlockLayout {
         return !children.isEmpty() && children.get(children.size() - 1).getKind() == LayoutBox.Kind.TEXT_LINE;
     }
 
-    private void collectInline(ElementImpl inlineElement, List<InlineItem> out) {
+    private void collectInline(ElementImpl inlineElement, InlineCollector out) {
         ComputedStyle style = styles.get(inlineElement);
         var children = inlineElement.getChildNodes();
         for (int i = 0; i < children.getLength(); i++) {
             Node node = children.item(i);
             if (node instanceof Text text) {
-                out.addAll(tokenizeInline(text.getData(), style));
+                tokenizeInline(text.getData(), style, out);
             } else if (node instanceof ElementImpl child
                     && !styles.get(child).display().equals("none")) {
                 collectInline(child, out);
@@ -297,12 +317,16 @@ public final class BlockLayout {
         }
     }
 
-    /** テキストを単語トークンへ分割する（空白は spaceBefore として保持）。 */
-    private List<InlineItem> tokenizeInline(String text, ComputedStyle style) {
-        List<InlineItem> items = new ArrayList<>();
+    /**
+     * テキストを単語トークンへ分割する（空白は spaceBefore として保持）。
+     * 末尾の空白は collector.pendingSpace として次のテキストノードへ引き継がれる
+     * （要素境界で空白が消えないようにするため）。
+     */
+    private void tokenizeInline(String text, ComputedStyle style, InlineCollector collector) {
+        List<InlineItem> items = collector.items;
         StringBuilder word = new StringBuilder();
         boolean spaceBefore = false;
-        boolean pendingSpace = false;
+        boolean pendingSpace = collector.pendingSpace;
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);
             if (Character.isWhitespace(c)) {
@@ -330,7 +354,7 @@ public final class BlockLayout {
         if (word.length() > 0) {
             items.add(new InlineItem(word.toString(), style, spaceBefore));
         }
-        return items;
+        collector.pendingSpace = pendingSpace;
     }
 
     private boolean isCjk(char c) {
@@ -338,13 +362,13 @@ public final class BlockLayout {
     }
 
     private double measure(String word, ComputedStyle style) {
-        double fontSize = style.fontSizePx();
-        double width = 0;
-        for (int i = 0; i < word.length(); i++) {
-            char c = word.charAt(i);
-            width += (c < 0x80 ? 0.5 : 1.0) * fontSize;
-        }
-        return width;
+        return textMeasurer.measureText(word,
+                com.github.jbk.rendering.FontDescriptor.from(style));
+    }
+
+    private double measureSpace(ComputedStyle style) {
+        return textMeasurer.measureText(" ",
+                com.github.jbk.rendering.FontDescriptor.from(style));
     }
 
     /** インライン run を行ボックスへ折り返して配置し、新しい cursor を返す。 */
@@ -358,7 +382,7 @@ public final class BlockLayout {
         for (InlineItem item : run) {
             double wordWidth = measure(item.word(), item.style());
             double spaceWidth = !line.isEmpty() && item.spaceBefore()
-                    ? 0.5 * item.style().fontSizePx() : 0;
+                    ? measureSpace(item.style()) : 0;
             if (!line.isEmpty() && lineWidth + spaceWidth + wordWidth > contentWidth) {
                 cursor = emitLine(box, owner, line, lineWidth, textAlign, contentX, cursor, contentWidth);
                 line = new ArrayList<>();
@@ -377,20 +401,53 @@ public final class BlockLayout {
     private double emitLine(LayoutBox box, ElementImpl owner, List<InlineItem> line, double lineWidth,
                             String textAlign, double contentX, double cursor, double contentWidth) {
         double lineHeight = 0;
-        StringBuilder text = new StringBuilder();
-        for (int i = 0; i < line.size(); i++) {
-            InlineItem item = line.get(i);
+        for (InlineItem item : line) {
             lineHeight = Math.max(lineHeight, item.style().lineHeightPx());
-            if (i > 0 && item.spaceBefore()) text.append(' ');
-            text.append(item.word());
         }
         double x = switch (textAlign) {
             case "center" -> contentX + Math.max(0, (contentWidth - lineWidth) / 2);
             case "right", "end" -> contentX + Math.max(0, contentWidth - lineWidth);
             default -> contentX;
         };
+        // スタイル付きランへ分割する（同じスタイルの連続は 1 ランにまとめる）。
+        // ランごとにスタイルが保持されるため、行内の一部だけ色や太字が違う
+        // テキストも正しく描画できる。
+        List<LayoutBox.TextRun> runs = new ArrayList<>();
+        StringBuilder fullText = new StringBuilder();
+        double runX = x;
+        double currentX = x;
+        ComputedStyle currentStyle = null;
+        StringBuilder currentText = new StringBuilder();
+        double currentWidth = 0;
+        for (int i = 0; i < line.size(); i++) {
+            InlineItem item = line.get(i);
+            double spaceWidth = i > 0 && item.spaceBefore() ? measureSpace(item.style()) : 0;
+            double wordWidth = measure(item.word(), item.style());
+            if (currentStyle != null && item.style() != currentStyle) {
+                runs.add(new LayoutBox.TextRun(currentText.toString(), currentStyle, runX, currentWidth));
+                currentText = new StringBuilder();
+                currentWidth = 0;
+                runX = currentX;
+            }
+            if (currentStyle == null) {
+                runX = currentX;
+            }
+            currentStyle = item.style();
+            if (i > 0 && item.spaceBefore()) {
+                currentText.append(' ');
+                fullText.append(' ');
+            }
+            currentText.append(item.word());
+            fullText.append(item.word());
+            currentWidth += spaceWidth + wordWidth;
+            currentX += spaceWidth + wordWidth;
+        }
+        if (currentStyle != null) {
+            runs.add(new LayoutBox.TextRun(currentText.toString(), currentStyle, runX, currentWidth));
+        }
         ComputedStyle lineStyle = line.get(0).style();
-        LayoutBox lineBox = new LayoutBox(LayoutBox.Kind.TEXT_LINE, owner, text.toString(), lineStyle);
+        LayoutBox lineBox = new LayoutBox(LayoutBox.Kind.TEXT_LINE, owner, fullText.toString(), lineStyle);
+        lineBox.setRuns(runs);
         lineBox.setGeometry(x, cursor, lineWidth, lineHeight, lineWidth, lineHeight);
         box.addChild(lineBox);
         return cursor + lineHeight;

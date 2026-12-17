@@ -23,11 +23,21 @@ public final class LayoutBox {
         TEXT_LINE
     }
 
+    /**
+     * スタイル付きテキストラン。TEXT_LINE は複数のランを持ち、
+     * ランごとにスタイル（色・太字等）が保持される。
+     *
+     * @param x 行内での開始位置（絶対座標）
+     */
+    public record TextRun(String text, ComputedStyle style, double x, double width) {
+    }
+
     private final Kind kind;
     private final Element element;
     private final String text;
     private final ComputedStyle style;
     private final List<LayoutBox> children = new ArrayList<>();
+    private List<TextRun> runs = List.of();
 
     private double x;
     private double y;
@@ -63,6 +73,15 @@ public final class LayoutBox {
     /** TEXT_LINE の場合の行テキスト。 */
     public String getText() {
         return text;
+    }
+
+    /** TEXT_LINE の場合のスタイル付きラン列。 */
+    public List<TextRun> getRuns() {
+        return runs;
+    }
+
+    void setRuns(List<TextRun> runs) {
+        this.runs = List.copyOf(runs);
     }
 
     public ComputedStyle getStyle() {

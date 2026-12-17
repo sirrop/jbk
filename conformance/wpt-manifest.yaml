@@ -49,13 +49,17 @@ areas:
       - other pseudo-classes (e.g. :hover)
 
   - wpt: css/css-syntax
-    jbk_module: css.parser
+    jbk_module: css.tokenizer, css.parser
     status: partial
     phase: 3
     tests:
       - com.github.jbk.css.parser.CssParserTest
+      - com.github.jbk.css.parser.CssTokenizerTest
+    supported:
+      - tokenizer/parser separation; strings, comments and escapes are tokenized atomically
     not_supported:
       - at-rule evaluation (@media etc. are kept uninterpreted)
+      - CSS escape decoding in values/selectors
 
   - wpt: css/css-cascade
     jbk_module: css.cascade, css.style
@@ -74,8 +78,14 @@ areas:
     phase: 3
     tests:
       - com.github.jbk.css.layout.LayoutTest
+      - com.github.jbk.css.layout.TextRunTest
       - com.github.jbk.rendering.PaintIntegrationTest
       - com.github.jbk.core.RenderingIntegrationTest
+      - com.github.jbk.core.ResizeAndFailureTest
+    supported:
+      - styled text runs within a line (per-run color/font)
+      - pluggable TextMeasurer (host font metrics); default is an approximation
+      - relayout and repaint on resize
     not_supported:
       - floats
       - full table layout (table-cell treated as block)

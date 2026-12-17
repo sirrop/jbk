@@ -88,12 +88,31 @@ workflows が含まれておらず、API 経由では push できなかった（
 Gradle Wrapper はこのサンドボックスで Gradle デーモンが起動できないため
 未生成であり、通常環境で `gradle wrapper` を実行して追加することが残課題。
 
+## 第2回コードレビュー対応（2026-12-17）
+
+| # | 指摘 | 対応 |
+|---|---|---|
+| 1 | インライン要素のスタイルが失われる | 行を TextRun（スタイル付きラン）の列で保持するよう変更。Painter はランごとに DrawText を発行する。あわせて要素境界で空白が消える不具合も修正 |
+| 2 | 文字幅計算が近似的すぎる | TextMeasurer 抽象と FontDescriptor を導入。レイアウトは計測をこの抽象に依存し、Host が RuntimeConfiguration から差し替え可能に。DrawText にもフォント情報を追加し、計測と描画で同じ指定を共有する。既定実装は近似であることを明示 |
+| 3 | CSS Parser が CSS Syntax に未到達 | CssTokenizer を新設し Parser と責務分離。文字列・コメント・エスケープをトークナイザーが原子化し、文字列中の波括弧等で構文が崩れなくなった |
+| 4 | resize 後に再レイアウトされない | resize で Style / Layout / Paint を再実行する。あわせて READY への遷移を描画完了後に変更し、「READY = 描画済み」を保証 |
+| 5 | FAILED 時のリソース解放 | cleanupResources() を正常・異常停止の共通処理にし、EventQueue / Scheduler / I/O Executor を解放する |
+| 6 | 状態確認とタスク投入の競合 | enqueueTask と createPage の状態確認と処理を stateLock で原子化 |
+| 7 | STATUS.md の記載矛盾 | Rendering の現状記述を実態に合わせて修正（本節の追加を含む） |
+| 8 | Gradle Wrapper / CI | ワークフローは用意済みだが連携権限（workflows）不足で未反映。Wrapper は jar がバイナリのためテキスト転送の連携では追加できず、通常環境での `gradle wrapper` 実行が残課題（ユーザー側作業） |
+
+テスト総数は 116 件、全合格。
+
 ## 実装上の問題点
 
 - HTML Tree Construction は部分実装であり、未対応範囲が残る
   （docs/WPT.md の一覧参照）。WPT の本格取り込みは未実施。
 - NodeList は一部スナップショット意味論で、完全な Live ではない。
-- Rendering は DisplayList の枠のみで、Layout / Paint は未実装。
+- Rendering は Phase 3 で Layout / Paint まで実装済みだが、
+  描画はロード時とリサイズ時のフルパイプライン実行のみで、
+  増分更新（Invalidation の伝播）は未実装。
+- テキスト計測の既定実装は近似（ASCII 0.5em / その他 1.0em）であり、
+  実フォントのメトリクスではない。Host が TextMeasurer を差し替える前提。
 - JavaScript は未接続のため、現状の JBK はスクリプトを実行できない。
 
 ## 最初に着手すべき作業（次の順序）

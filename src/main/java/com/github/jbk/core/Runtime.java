@@ -132,9 +132,7 @@ public final class Runtime {
             stateLock.notifyAll();
             threadToJoin = loopThread;
         }
-        eventQueue.close();
-        scheduler.shutdown();
-        ioExecutor.shutdownNow();
+        cleanupResources();
 
         if (threadToJoin == null) {
             // 一度も start() されていない場合: ループは存在しないので即座に終了する
@@ -189,14 +187,17 @@ public final class Runtime {
      * 初期実装では単一 Page を前提とするが、複数生成も妨げない。
      */
     public JbkPage createPage() {
-        if (state == RuntimeState.STOPPING || state == RuntimeState.TERMINATED
-                || state == RuntimeState.FAILED) {
-            throw new IllegalStateException("Runtime is not available: " + state);
+        // 状態確認と生成を原子的に行う（停止処理との競合対策）
+        synchronized (stateLock) {
+            if (state == RuntimeState.STOPPING || state == RuntimeState.TERMINATED
+                    || state == RuntimeState.FAILED) {
+                throw new IllegalStateException("Runtime is not available: " + state);
+            }
+            Canvas canvas = configuration.getCanvas();
+            Page page = new Page(this, new PageContext(canvas.getWidth(), canvas.getHeight()));
+            pages.add(page);
+            return page.facade();
         }
-        Canvas canvas = configuration.getCanvas();
-        Page page = new Page(this, new PageContext(canvas.getWidth(), canvas.getHeight()));
-        pages.add(page);
-        return page.facade();
     }
 
     // ---------------------------------------------------------------
@@ -218,11 +219,16 @@ public final class Runtime {
 
     /** 内部タスクを Runtime スレッドで実行させる。STOPPING 以降は受け付けない。 */
     void enqueueTask(Runnable task) {
-        if (state == RuntimeState.STOPPING || state == RuntimeState.TERMINATED
-                || state == RuntimeState.FAILED) {
-            throw new IllegalStateException("Runtime is stopping or terminated: " + state);
+        // 状態確認と投入を原子的に行う（停止処理との競合対策:
+        // 状態遷移も同じ stateLock で行われるため、停止後にタスクが
+        // 静かに積まれることはない）
+        synchronized (stateLock) {
+            if (state == RuntimeState.STOPPING || state == RuntimeState.TERMINATED
+                    || state == RuntimeState.FAILED) {
+                throw new IllegalStateException("Runtime is stopping or terminated: " + state);
+            }
+            taskQueue.offer(Objects.requireNonNull(task, "task"));
         }
-        taskQueue.offer(Objects.requireNonNull(task, "task"));
     }
 
     void unregisterPage(Page page) {
@@ -244,7 +250,19 @@ public final class Runtime {
                 state = RuntimeState.FAILED;
             }
         }
+        // 異常停止でも正常停止と同じリソース解放を通す
+        cleanupResources();
         reportError(error);
+    }
+
+    /**
+     * Runtime が保持するリソースの解放。冪等であり、
+     * 正常停止（stop）と異常停止（fail）の双方から呼ばれる。
+     */
+    private void cleanupResources() {
+        eventQueue.close();
+        scheduler.shutdown();
+        ioExecutor.shutdownNow();
     }
 
     // ---------------------------------------------------------------
@@ -302,6 +320,7 @@ public final class Runtime {
             // RuntimeException だけでなく Error 系の異常終了も FAILED にする
             fail(e);
         } finally {
+            cleanupResources();
             synchronized (stateLock) {
                 if (state == RuntimeState.STOPPING) {
                     state = RuntimeState.TERMINATED;

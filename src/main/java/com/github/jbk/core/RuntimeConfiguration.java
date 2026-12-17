@@ -24,6 +24,7 @@ public final class RuntimeConfiguration {
     private final JavaScriptEngineFactory javaScriptEngineFactory;
     private final EventHandler eventHandler;
     private final Consumer<Throwable> errorHandler;
+    private final com.github.jbk.rendering.TextMeasurer textMeasurer;
 
     private RuntimeConfiguration(Builder builder) {
         this.name = builder.name;
@@ -36,6 +37,9 @@ public final class RuntimeConfiguration {
         };
         this.errorHandler = builder.errorHandler != null ? builder.errorHandler : error -> {
         };
+        this.textMeasurer = builder.textMeasurer != null
+                ? builder.textMeasurer
+                : com.github.jbk.rendering.TextMeasurer.APPROXIMATE;
     }
 
     public String getName() {
@@ -62,6 +66,11 @@ public final class RuntimeConfiguration {
         return errorHandler;
     }
 
+    /** テキスト計測。Host のフォント環境と一致させること（既定は近似実装）。 */
+    public com.github.jbk.rendering.TextMeasurer getTextMeasurer() {
+        return textMeasurer;
+    }
+
     public static Builder builder(Canvas canvas) {
         return new Builder(canvas);
     }
@@ -73,6 +82,7 @@ public final class RuntimeConfiguration {
         private JavaScriptEngineFactory javaScriptEngineFactory;
         private EventHandler eventHandler;
         private Consumer<Throwable> errorHandler;
+        private com.github.jbk.rendering.TextMeasurer textMeasurer;
 
         private Builder(Canvas canvas) {
             this.canvas = canvas;
@@ -102,6 +112,12 @@ public final class RuntimeConfiguration {
         /** 回復可能なエラーの通知先。致命的エラーは Runtime を FAILED にする。 */
         public Builder errorHandler(Consumer<Throwable> errorHandler) {
             this.errorHandler = errorHandler;
+            return this;
+        }
+
+        /** テキスト計測の実装（Host のフォント環境に合わせたもの）。 */
+        public Builder textMeasurer(com.github.jbk.rendering.TextMeasurer textMeasurer) {
+            this.textMeasurer = textMeasurer;
             return this;
         }
 

@@ -25,8 +25,12 @@ public record DisplayList(List<DrawCommand> commands) {
     /** 描画命令。Phase 3 の Paint が生成する。 */
     public sealed interface DrawCommand {
 
-        /** テキスト描画。x / y はベースラインの開始位置、color は CSS カラー文字列。 */
-        record DrawText(String text, double x, double y, double fontSize, String color)
+        /**
+         * テキスト描画。x / y はベースラインの開始位置、color は CSS カラー文字列。
+         * フォント指定はレイアウト時の計測と一致させるため FontDescriptor を含む。
+         */
+        record DrawText(String text, double x, double y, double fontSize, String color,
+                        String fontFamily, String fontWeight)
                 implements DrawCommand {
         }
 
