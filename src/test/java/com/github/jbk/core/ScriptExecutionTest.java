@@ -17,6 +17,7 @@ class ScriptExecutionTest {
     private static final class RecordingEngine implements JavaScriptEngine {
         final List<String> executed = new CopyOnWriteArrayList<>();
         volatile boolean failOnSecond;
+        volatile boolean closed;
 
         @Override
         public void initialize(PageContext context) {
@@ -37,6 +38,42 @@ class ScriptExecutionTest {
 
         @Override
         public void close() {
+            closed = true;
+        }
+    }
+
+    @Test
+    void reloadCreatesFreshRealmAndClosesPrevious() throws Exception {
+        List<RecordingEngine> created = new CopyOnWriteArrayList<>();
+        List<Throwable> errors = new CopyOnWriteArrayList<>();
+        Runtime runtime = new Runtime(RuntimeConfiguration.builder(NOOP_CANVAS)
+                .javaScriptEngineFactory(() -> {
+                    RecordingEngine engine = new RecordingEngine();
+                    created.add(engine);
+                    return engine;
+                })
+                .errorHandler(errors::add)
+                .build());
+        runtime.start();
+        try {
+            JbkPage page = runtime.createPage();
+            page.load("<script>pageOne()</script>");
+            assertTrue(awaitReady(page));
+            page.load("<script>pageTwo()</script>");
+            // 状態は READY のまま遷移しないことがあるため、2 つ目のエンジンの
+            // 生成とスクリプト実行そのものを待つ
+            long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+            while (System.nanoTime() < deadline) {
+                if (created.size() == 2 && created.get(1).executed.contains("pageTwo()")) break;
+                Thread.sleep(10);
+            }
+            // ロードごとに新しい Realm（エンジン）が作られ、前のものは閉じられる
+            assertEquals(2, created.size());
+            assertTrue(created.get(0).closed, "前のエンジンが閉じられること");
+            assertEquals(List.of("pageOne()"), created.get(0).executed);
+            assertEquals(List.of("pageTwo()"), created.get(1).executed);
+        } finally {
+            runtime.stop();
         }
     }
 

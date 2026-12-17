@@ -67,7 +67,7 @@ final class Page {
         loadGeneration.incrementAndGet();
         cancelPendingFetch();
         try {
-            ensureJavaScriptEngine();
+            resetJavaScriptEngine();
             context.setSourceHtml(html);
             // Phase 2: HTML を解析して Document を生成する
             context.setDocument(new com.github.jbk.html.parser.HtmlParser().parse(html));
@@ -111,7 +111,7 @@ final class Page {
     private void applyFetchedHtml(URI uri, String html, long generation) {
         if (!isCurrentLoad(generation)) return; // 古いロード・破棄済みは破棄する
         try {
-            ensureJavaScriptEngine();
+            resetJavaScriptEngine();
             context.setSourceHtml(html);
             context.setDocument(new com.github.jbk.html.parser.HtmlParser().parse(html));
             context.setLocation(uri);
@@ -173,12 +173,26 @@ final class Page {
         }
     }
 
-    private void ensureJavaScriptEngine() {
-        if (context.getJavaScriptEngine().isEmpty()) {
-            JavaScriptEngine engine = runtime.configuration().getJavaScriptEngineFactory().create();
-            engine.initialize(context);
-            context.setJavaScriptEngine(engine);
-        }
+    /**
+     * JavaScript Realm をロード単位で作り直す。
+     *
+     * <p>Web のセマンティクスではナビゲーションごとに新しい Realm（グローバル環境）が
+     * 作られる。エンジンを使い回すと前のページのグローバル変数や、古い Document への
+     * 参照が残るため、ロードのたびに既存エンジンを閉じて新しいエンジンを生成する。
+     * Page の dispose 時は最後のエンジンが閉じられる。</p>
+     */
+    private void resetJavaScriptEngine() {
+        context.getJavaScriptEngine().ifPresent(engine -> {
+            try {
+                engine.close();
+            } catch (RuntimeException e) {
+                runtime.reportError(e);
+            }
+        });
+        context.setJavaScriptEngine(null);
+        JavaScriptEngine engine = runtime.configuration().getJavaScriptEngineFactory().create();
+        engine.initialize(context);
+        context.setJavaScriptEngine(engine);
     }
 
     /**

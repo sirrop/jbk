@@ -118,6 +118,16 @@ class TokenizerRobustnessTest {
     }
 
     @Test
+    void hashFollowedByEscapeIsHashToken() {
+        List<CssToken> tokens = CssTokenizer.tokenize("#\\31 23 { }");
+        assertEquals(CssToken.Kind.HASH, tokens.get(0).kind());
+        assertEquals("#\\31 23", tokens.get(0).text());
+        // エスケープでない場合は従来どおり
+        assertEquals(CssToken.Kind.HASH, CssTokenizer.tokenize("#main { }").get(0).kind());
+        assertEquals(CssToken.Kind.DELIM, CssTokenizer.tokenize("# { }").get(0).kind());
+    }
+
+    @Test
     void semicolonInsideBracketsIsNotSplit() {
         List<CssDeclaration> declarations = CssParser.parseDeclarations("--x: [a;b]; color: red");
         assertEquals(2, declarations.size());

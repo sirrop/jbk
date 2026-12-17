@@ -70,6 +70,32 @@ class GraalRuntimeIntegrationTest {
     }
 
     @Test
+    void globalsDoNotLeakAcrossLoads() throws Exception {
+        List<String> console = new CopyOnWriteArrayList<>();
+        Runtime runtime = new Runtime(RuntimeConfiguration.builder(CANVAS)
+                .javaScriptEngineFactory(new GraalJavaScriptEngineFactory(console::add))
+                .build());
+        runtime.start();
+        try {
+            JbkPage page = runtime.createPage();
+            page.load("<script>var leaked = 42; globalThis.alsoLeaked = 'x';</script>");
+            assertTrue(awaitReady(page));
+            page.load("<script>console.log('leaked=' + typeof leaked"
+                    + " + ',also=' + typeof alsoLeaked);</script>");
+            // 2 回目のロードのスクリプト実行（コンソール出力）そのものを待つ
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (System.nanoTime() < deadline) {
+                if (console.stream().anyMatch(m -> m.contains("leaked="))) break;
+                Thread.sleep(10);
+            }
+            assertTrue(console.stream().anyMatch(m -> m.contains("leaked=undefined")
+                    && m.contains("also=undefined")), "console: " + console);
+        } finally {
+            runtime.stop();
+        }
+    }
+
+    @Test
     void scriptErrorDoesNotFailPage() throws Exception {
         List<Throwable> errors = new CopyOnWriteArrayList<>();
         Runtime runtime = new Runtime(RuntimeConfiguration.builder(CANVAS)

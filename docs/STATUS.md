@@ -103,6 +103,19 @@ Gradle Wrapper はこのサンドボックスで Gradle デーモンが起動で
 
 テスト総数は 116 件、全合格。
 
+## 第5回コードレビュー対応（2026-12-17、評価 A−）
+
+レビューの Issue 候補 4 件は GitHub Issues #1〜#4 として登録し、すべて対応した。
+
+| Issue | 内容 | 対応 |
+|---|---|---|
+| #1 (P1) | Realm の再ロード時ライフサイクル | ロードごとにエンジンを閉じて作り直すよう変更（Realm の寿命 = ロード単位）。前のページのグローバルが漏れないことをアダプタ統合テストで担保 |
+| #2 (P2) | CSS HASH トークンのエスケープ開始判定 | `#` の後に有効なエスケープが続く場合も HASH トークンとして認識するよう修正 |
+| #3 (P2) | Java 21 のターゲット互換性設定 | 移行時の残りだった targetCompatibility = 17 を発見し 21 に修正。本体・アダプタ双方に toolchain（21）を明示 |
+| #4 (P2) | STATUS.md の実装状況更新 | 「最初に着手すべき作業」を Phase 5 前提に更新し、本節を追加 |
+
+テスト総数は本体 133 件 + アダプタ 8 件、全合格。
+
 ## 第4回コードレビュー対応（2026-12-17）
 
 第4回レビューはコミット 1f69dbd 時点のもので、その後に Java 21 移行と
@@ -170,11 +183,12 @@ Phase 4 実装（8552c85）が入ったため、モジュール構成への指�
   増分更新（Invalidation の伝播）は未実装。
 - テキスト計測の既定実装は近似（ASCII 0.5em / その他 1.0em）であり、
   実フォントのメトリクスではない。Host が TextMeasurer を差し替える前提。
-- JavaScript は未接続のため、現状の JBK はスクリプトを実行できない。
+- JavaScript は Phase 4 で接続済みだが、イベント連携・タイマー・
+  Promise / microtask・外部スクリプトは未実装（Phase 5）。
 
 ## 最初に着手すべき作業（次の順序）
 
-1. Phase 4: GraalJS Adapter（ライセンス確認のうえ依存追加）、
-   Realm、DOM Binding、Console、Event Binding。
+1. Phase 5: Web APIs（EventTarget とイベント伝播、setTimeout / setInterval、
+   Promise / microtask とイベントループの接続、外部スクリプトの取得）。
 2. あわせて DOM 変更通知（onMutation）を Style Invalidation へ接続し、
    ロード時フルパイプラインから増分更新へ移行する。

@@ -49,7 +49,8 @@ public final class CssTokenizer {
             }
             if (c == '"' || c == '\'') return consumeString(c, start);
             if (c == '#') {
-                if (isIdentChar(peekAt(1)) || peekAt(1) == '-') {
+                // 識別子文字 / '-' / 有効なエスケープが続く場合は HASH トークン
+                if (isIdentChar(peekAt(1)) || peekAt(1) == '-' || isValidEscapeAt(pos + 1)) {
                     pos++;
                     consumeIdent();
                     return token(CssToken.Kind.HASH, start);
